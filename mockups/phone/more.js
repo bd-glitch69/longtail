@@ -60,7 +60,7 @@ page('settings', () => {
     ${head('ODDS AND ENDS')}${list([row({ t: 'Audio bench', s: 'The engine sounds, taken apart. Opens in a new tab', id: 'sBen' }), row({ t: 'The old career screen', s: 'Opens in a new tab', id: 'sOld' }), row({ t: 'Determinism hashes', s: 'c7c083ca 6fc86e90 ed8e6e5a 7928249e' })])}</div>`,
   wire(el) { const on = (id, f) => { $('#' + id, el).onclick = f; }, sl = (id, k) => { const i = $('#' + id, el); wireVolume(i, k, ctxApp, (v) => { i.closest('.set').querySelector('b').textContent = Math.round(v * 100) + '%'; }); };
     on('sRad', () => openRadio(ctxApp)); on('sSnd', () => { mute(!muted()); redraw(); }); sl('sEng', 'engine'); sl('sAmb', 'river'); on('sLow', () => { setLowPicture(!lowPicture()); redraw(); }); on('sStr', () => { state.c.structural = !state.c.structural; ctxApp.save(); redraw(); }); on('sHea', () => { state.c.heat = !state.c.heat; ctxApp.save(); redraw(); }); on('sClk', () => { setClock(!clockOn()); redraw(); }); on('sExp', room.exportSave); $('#sFile', el).onchange = (e) => { const f = e.target.files && e.target.files[0]; if (f) f.text().then(room.importSave, () => say('That file could not be read.')); e.target.value = ''; };
-    on('sImp', () => $('#sFile', el).click()); on('sBen', () => open('../bench.html', '_blank')); on('sOld', () => open('../index.html', '_blank')); } };
+    on('sImp', () => $('#sFile', el).click()); on('sBen', () => open('../bench.html', '_blank')); on('sOld', () => open('../garage.html', '_blank')); } };
 });
 
 // ---- THE FRONT PAGE

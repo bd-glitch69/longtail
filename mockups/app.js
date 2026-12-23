@@ -327,7 +327,7 @@ function openSettings() {
         <button class="sm pk" id="stFree">FREE-BUILD SANDBOX</button>
         <button class="sm pk" id="stOnline">ONLINE</button>
         <a class="btn sm alt" href="../bench.html" target="_blank">OPEN ACOUSTIC BENCH ↗</a>
-        <a class="btn sm ghost" href="../index.html" target="_blank">THE OLD CAREER SCREEN ↗</a>
+        <a class="btn sm ghost" href="../garage.html" target="_blank">THE OLD CAREER SCREEN ↗</a>
         <button class="sm ghost" id="stDet">DETERMINISM HASHES</button>
       </div>
       <div class="mut sec-txt" style="margin-top:6px">Baseline frozen hashes: <code>c7c083ca 6fc86e90 ed8e6e5a 7928249e</code></div>
