@@ -3,6 +3,7 @@
 import { createRadio } from '../src/radio.js';
 import { CARRY, SETS, drawNotes, drawSet, sizeOf, tuned } from '../src/radiosets.js';
 import { esc } from './state.js';
+import { pocket, pocketOn, pocketSet } from './pocket.js';
 
 /** small: how much louder it is sent to a set too small for its low notes. */
 const SONGS = [
@@ -63,7 +64,7 @@ function turn() { if (!S.on) { radioSwitch(true); return; } const o = onAir(); S
 
 /** ear: where a race is being heard from, in metres down the course, or null. */
 export function startRadio(app, ear) {
-  ctxApp = app; raceEar = ear; for (const e of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, press, { capture: true, passive: true });
+  ctxApp = app; raceEar = ear; pocket({ songs: SONGS, get: song, on: () => S.on && !isMuted(), air: onAir, tune: (i, at) => { const o = onAir(), sum = (n) => SONGS.slice(0, n).reduce((q, s) => q + s.sec + GAP, 0); S.skip = (S.skip + sum(i) + Math.min(at, SONGS[i].sec - 0.2) - sum(o.i) - o.at) % ROUND; keep(); playing = ''; step(); } }); for (const e of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, press, { capture: true, passive: true });
   document.addEventListener('visibilitychange', step); if (!timer) timer = setInterval(step, 200);
 }
 
@@ -88,12 +89,13 @@ export function openRadio(app = ctxApp) {
     <div class="rd-top"><canvas id="rdPic" width="64" height="34"></canvas><div class="rd-now"><b id="rdSong"></b><span class="mut" id="rdSay"></span></div></div>
     <div class="rd-acts"><button class="alt" id="rdOn"></button><button class="ghost" id="rdDial">TURN THE DIAL</button></div>
     <label class="rd-vol"><span>Volume</span><input type="range" id="rdVol" min="0" max="1" step="0.05" value="${S.vol}"></label>
+    <label class="mut sec-txt" style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" id="rdPocket" style="width:22px;height:22px;flex:none"${pocketOn() ? ' checked' : ''}><span>Keep playing when the phone is locked</span></label>
     <div class="mut sec-txt">Which one is ${NAMES[here]}?</div>
     <div class="rd-sets">${CARRY.map((k) => `<button class="rd-set" data-set="${k}"><canvas width="32" height="26" data-pic="${k}"></canvas><span><b>${esc(SETS[k].name)}</b><small>${SETS[k].year} · ${esc(SETS[k].say)}</small></span></button>`).join('')}</div><p class="mut sec-txt note">Each place keeps its own. They are all tuned to the same station.</p>`);
   const $ = (q) => document.getElementById(q), own = $('rdPic'); if (!own) return;
   const show = () => { if (!own.isConnected) return; const o = onAir(), quiet = o.at >= o.s.sec; $('rdSong').textContent = !S.on ? 'Off' : quiet ? 'Between songs' : o.s.t; $('rdSay').textContent = !S.on ? `The ${SETS[id()].name.toLowerCase()} ${NAMES[here]}` : isMuted() ? 'All the sound is off in the settings' : quiet ? '' : o.s.en || ''; $('rdOn').textContent = S.on ? 'SWITCH IT OFF' : 'SWITCH IT ON'; for (const b of document.querySelectorAll('.rd-set')) { const on = b.dataset.set === id(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } };
   for (const cv of document.querySelectorAll('[data-pic]')) { const [a] = sizeOf(cv.dataset.pic); drawSet(cv.getContext('2d'), cv.dataset.pic, (32 - a) / 2, 25, { on: true, t: 1.3 }); }
-  $('rdClose').onclick = () => app.closeModal(); $('rdOn').onclick = () => { radioSwitch(); show(); }; $('rdDial').onclick = () => { turn(); show(); }; $('rdVol').oninput = (e) => radioVolume(+e.target.value);
+  $('rdClose').onclick = () => app.closeModal(); $('rdPocket').onchange = (e) => pocketSet(e.target.checked); $('rdOn').onclick = () => { radioSwitch(); show(); }; $('rdDial').onclick = () => { turn(); show(); }; $('rdVol').oninput = (e) => radioVolume(+e.target.value);
   for (const b of document.querySelectorAll('.rd-set')) b.onclick = () => { if (tuned.sets[here] === b.dataset.set) return; tuned.sets[here] = b.dataset.set; keep(); if (!S.on) radioSwitch(true); else { cold = true; R.wake(); step(); } show(); };
   show(); let n = 0; const loop = (now) => { if (!own.isConnected) return; requestAnimationFrame(loop); if (n++ % 20 === 0) show(); if (n % 3) return; const c = own.getContext('2d'), [a, b] = sizeOf(id()); c.clearRect(0, 0, 64, 34); c.fillStyle = '#5a4028'; c.fillRect(4, 32, 56, 2); drawSet(c, id(), (64 - a) / 2, 32, { on: S.on, t: now / 1000 }); if (S.on) drawNotes(c, 32 + a / 2 - 2, 31 - b, now / 1000, 0.7); }; requestAnimationFrame(loop);
 }

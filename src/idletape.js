@@ -19,6 +19,15 @@ function wanderer(rnd, secs) { const w = [[41, 0.9], [23, 0.8], [11, 0.7], [6.3,
 /** When she burbles, and how hard. Never close to the seam. */
 function burbler(rnd, secs) { const L = []; if (secs < 20) return [{ t: secs * 0.4, n: 4, a: 0.8 }]; for (let t = 4 + rnd() * 8; t < secs - 3; t += 6 + rnd() * rnd() * 26) L.push({ t, n: 2 + Math.floor(rnd() * 4), a: 0.45 + 0.55 * rnd() }); return L; }
 
+/** Somebody half asleep with a hand on the throttle. A swell: up a little, held, and let down again. A blip: one to three small ones, and she settles just under her idle before she finds it. Never close to the seam. */
+function hand(rnd, secs, rpm, red) {
+  const L = [], room = Math.max(0, Math.min(1, (red * 0.8 - rpm) / (rpm * 0.8))), swell = (t) => { const up = 2.5 + 3.5 * rnd(), hold = 1 + 6 * rnd() * rnd(), down = 4 + 5 * rnd(); L.push({ t, up, hold, down, a: (0.1 + 0.2 * rnd()) * room, thr: 0.07 }); return up + hold + down; }, blip = (t) => { let e = 0; for (let n = 1 + Math.floor(rnd() * rnd() * 3.4); n > 0; n--) { L.push({ t: t + e, up: 0.16 + 0.12 * rnd(), hold: 0.04 + 0.1 * rnd(), down: 0.9 + 0.7 * rnd(), a: (0.28 + 0.4 * rnd()) * room, thr: 0.24, blip: 1 }); e += 0.75 + 0.6 * rnd(); } return e + 2; };
+  if (secs < 20) { L.push({ t: 0.8, up: 1.6, hold: 0.4, down: 2, a: 0.2 * room, thr: 0.07 }, { t: 5.8, up: 0.2, hold: 0.08, down: 1.2, a: 0.5 * room, thr: 0.24, blip: 1 }); return at(L); }
+  for (let t = 6 + rnd() * 8; t < secs - 24;) t += (rnd() < 0.55 ? swell(t) : blip(t)) + 7 + 26 * rnd(); return at(L);
+}
+/** How much over idle the revs are at t, and how far the throttle is open. */
+function at(L) { const ease = (x) => x * x * (3 - 2 * x); return (t) => { let up = 0, thr = 0; for (const e of L) { const s = t - e.t; if (s < 0 || s > e.up + e.hold + e.down + 2.5) continue; const top = e.up + e.hold, k = s < e.up ? ease(s / e.up) : s < top ? 1 : s < top + e.down ? (e.blip ? Math.pow(1 - (s - top) / e.down, 1.7) : 1 - ease((s - top) / e.down)) : 0; up = Math.max(up, e.a * k); if (e.blip && s > top + e.down) up -= 0.018 * Math.sin(Math.PI * Math.min(1, (s - top - e.down) / 2.5)); if (s < top) thr = Math.max(thr, e.thr * (e.blip ? 1 : k)); else if (!e.blip) thr = Math.max(thr, e.thr * k); } return [up, thr]; }; }
+
 /** The air between the engine and your ears. */
 function ears(place, sr, rnd, secs) {
   const N = 16384, bl = new Float32Array(N), br = new Float32Array(N), at = (ms) => Math.max(1, Math.round(ms * sr / 1000)); let i = 0;
@@ -53,19 +62,21 @@ export function tape(q, progress = () => {}) {
   const seed = rnd() * 4294967296 >>> 0, engine = (mix) => { const d = new BoatAudioDSP(sr, seed), layers = {}; d.meterOn = false; d.setConfig(q.cfg); for (const k in q.layers) layers[k] = Object.assign({}, q.layers[k], { gain: q.layers[k].gain * (mix[k] === undefined ? 1 : mix[k]) }); d.setMixer({ master: 1, layers }); return d; };
   const D = wet ? [engine(P.mix), engine(P.wood)] : [engine(P.mix)];
   const wave = wanderer(rnd, secs), pops = q.burble ? burbler(rnd, secs) : [], own = rough((q.seed || 1) * 7 + 3), hear = wet ? below(q.cfg, sr, own, secs) : ears(q.place, sr, own, secs), load = clamp(q.load || 0, 0, 1), afloat = wet || load > 0.01;
+  const played = q.play ? hand(rough((q.seed || 1) * 13 + 5), secs, q.rpm, red) : null; let easy = 1;
   const B = 512, L = new Float32Array(B), R = new Float32Array(B), L2 = new Float32Array(B), R2 = new Float32Array(B), warm = Math.ceil(2.5 * sr / B) * B, fade = Math.round(FADE * sr), reach = Math.round(sr * Math.min(0.45, 0.02 + 240 / Math.max(500, q.rpm))), base = Math.round(secs * sr), most = base + reach, total = warm + most + fade;
-  const pcm = new Int16Array(most * 2), hl = new Float32Array(fade), hr = new Float32Array(fade), tl = new Float32Array(reach + fade + 1), tr = new Float32Array(reach + fade + 1); let gain = 0, next = 0, peak = 0, sq = 0, n2 = 0;
+  const pcm = new Int16Array(most * 2), hl = new Float32Array(fade), hr = new Float32Array(fade), tl = new Float32Array(reach + fade + 1), tr = new Float32Array(reach + fade + 1); let level = 0, env = 0, from = 1, gain = 0, next = 0, peak = 0, sq = 0, n2 = 0;
   const put = (j, l, r) => { pcm[2 * j] = Math.round(soft(l) * 32767); pcm[2 * j + 1] = Math.round(soft(r) * 32767); };
   for (let o = 0; o < total; o += B) {
-    const t = (o - warm) / sr; let dip = 0;
+    const t = (o - warm) / sr; let dip = 0, ply;
     while (next < pops.length && pops[next].t < t) next++; // t runs from before the start, so none is missed
     for (let k = Math.max(0, next - 1); k < pops.length && pops[k].t < t + 0.1; k++) { const p = pops[k], s = t - p.t; if (s > -0.1 && s < 0.9) dip = Math.max(dip, p.a * Math.sin(Math.PI * clamp((s + 0.1), 0, 1))); if (!p.done && p.t < t + B / sr) { p.done = true; if (!diesel) for (let j = 0, at = 0.02; j < p.n; j++, at += 0.05 + 0.16 * rnd()) { const amp = p.a * (0.5 + 0.5 * rnd()) * (q.cfg.rotary ? 0.2 : 0.5) /* a rotary's pipe makes four times as much of the same pop */; for (const d of D) d._queuePop(Math.floor(at * sr), amp); } } }
-    const rpm = Math.max(300, q.rpm * (1 + (q.wander ? 0.022 * wave(t) : 0) - (diesel ? 0.06 : 0.03) * dip)), thr = clamp(0.08 + 0.92 * load, 0, 1), boost = q.boosted ? clamp((rpm * (0.35 + 0.65 * thr) - q.spool * 0.55) / (q.spool * 0.6), 0, 1) * thr : 0; // how much the turbo gives: the garage's own sum
+    const rpm = Math.max(300, q.rpm * (1 + (q.wander ? 0.022 * wave(t) : 0) - (diesel ? 0.06 : 0.03) * dip) * (1 + (ply = played ? played(t) : [0, 0])[0])), thr = clamp(0.08 + 0.92 * load + ply[1], 0, 1), boost = q.boosted ? clamp((rpm * (0.35 + 0.65 * thr) - q.spool * 0.55) / (q.spool * 0.6), 0, 1) * thr : 0; // how much the turbo gives: the garage's own sum
     const tel = { rpm, throttle: thr, boost, load, torque: load * (q.torque || 0), speed: load * 7, immersion: wet ? 0.8 : afloat ? 0.92 : 0, wetLen: afloat ? 3 : 0, launched: afloat, dmg: 0, slow: 1 };
     for (const d of D) d.setTelemetry(tel); D[0].process(L, R, B); if (wet) D[1].process(L2, R2, B); hear(L, R, B, t, L2, R2, rpm, red, load);
     if (o < warm) { if (o > warm * 0.4) for (let k = 0; k < B; k++) { const m = Math.max(Math.abs(L[k]), Math.abs(R[k])); peak = Math.max(peak, m); sq += L[k] * L[k] + R[k] * R[k]; n2 += 2; } continue; }
     if (!gain) gain = Math.min(0.62 / Math.max(1e-4, peak), 0.16 / Math.max(1e-5, Math.sqrt(sq / n2)));
-    for (let k = 0; k < B; k++) { const j = o - warm + k, l = L[k] * gain, r = R[k] * gain; if (j < most) put(j, l, r); if (j < fade) { hl[j] = l; hr[j] = r; } const e = j - base; if (e >= 0 && e < tl.length) { tl[e] = l; tr[e] = r; } }
+    if (played) { let e = 0; for (let k = 0; k < B; k++) e += L[k] * L[k] + R[k] * R[k]; if (!level) level = env = sq / n2; env += (e / B / 2 - env) * 0.09; const want = env > level * 1.8 ? Math.pow(level * 1.8 / env, 0.42) : 1; from = easy; easy += (want - easy) * (want < easy ? 0.25 : 0.03); } /* a blip may be louder than the idle, but not enough to wake anybody */
+    for (let k = 0; k < B; k++) { const h = played ? from + (easy - from) * (k + 1) / B : 1, j = o - warm + k, l = L[k] * gain * h, r = R[k] * gain * h; if (j < most) put(j, l, r); if (j < fade) { hl[j] = l; hr[j] = r; } const e = j - base; if (e >= 0 && e < tl.length) { tl[e] = l; tr[e] = r; } }
     if (!(o / B & 255)) progress(Math.max(0, (o - warm) / total));
   }
   // the cut: where the end lies best on the start. First by the thousandth of a second, then by the sample
