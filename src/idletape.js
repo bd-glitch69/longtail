@@ -29,6 +29,17 @@ function hand(rnd, secs, rpm, red, vary, play, hold) { /* vary: 0 to 1, a half i
   if (secs < 20) { L.push({ t: 0.8, up: 1.6, hold: 0.4, down: 2, a: 0.2 * room, thr: 0.07 }, { t: 5.8, up: 0.2, hold: 0.08, down: 1.2, a: 0.5 * room, thr: 0.24, blip: 1 }); return at(L); }
   for (let t = 6 + rnd() * 8; t < secs - 24;) t += (rnd() < 0.55 ? swell(t) : blip(t)) + (7 + 26 * rnd()) * often; return at(L);
 }
+/** Out for a run: minutes at a time in one range, drifting about in it, with a dip now and then that stays inside it, and then home to something like idle for a while. A list of places to be and when; she eases from each to the next. */
+function runs(rnd, secs, rpm, red, vary, extra) {
+  const K = [[0, 0]], go = (t, up) => K.push([t, up]), far = 0.55 + 0.9 * vary, most = Math.max(0, (red * 0.8 - rpm) / rpm); let t = secs < 20 ? 0.8 : 8 + 10 * rnd(); go(t, 0);
+  if (secs < 20) { const a = Math.min(most, 0.6 * far); go(2.8, a); go(4.4, a * 0.95); go(5.6, a * 0.6); go(6.8, a); go(9, 0); }
+  else while (secs - t > 110) {
+    const len = Math.min(120 + 90 * rnd(), secs - t - 24), end = t + len, top = Math.min(most, (0.35 + 0.55 * rnd()) * far), low = top * (0.62 - 0.2 * vary); t += 6 + 6 * rnd(); go(t, top * 0.9);
+    while (t < end - 26) { const stay = (9 + 20 * rnd()) * (1.35 - 0.7 * vary); if (rnd() < 0.36) { const d = low * (1 + 0.15 * rnd()); go(t += 3.5 + 3 * rnd(), d); go(t += 3 + 8 * rnd(), d * 1.04); go(t += 4 + 4 * rnd(), top * (0.86 + 0.14 * rnd())); } else go(t += stay * 0.5, top * (0.8 + 0.2 * rnd())); go(t += stay * 0.5, K[K.length - 1][1] * (0.97 + 0.05 * rnd())); }
+    go(t += 9 + 7 * rnd(), 0.05 * rnd()); go(t += 25 + 35 * rnd() * (1.3 - 0.6 * vary), 0);
+  }
+  go(secs + 60, 0); let i = 0; return (at) => { if (at < K[i][0]) i = 0; while (i < K.length - 2 && at >= K[i + 1][0]) i++; const [a, x] = K[i], [b, y] = K[i + 1], k = clamp((at - a) / Math.max(0.01, b - a), 0, 1), up = Math.min(most, x + (y - x) * k * k * (3 - 2 * k)), e = extra ? extra(at) : [0, 0]; return [up + e[0] * 0.5, 0.16 * Math.min(1, up / 0.8) + e[1] * 0.7]; };
+}
 /** How much over idle the revs are at t, and how far the throttle is open. */
 function at(L) { const ease = (x) => x * x * (3 - 2 * x); return (t) => { let up = 0, thr = 0; for (const e of L) { const s = t - e.t; if (s < 0 || s > e.up + e.hold + e.down + 2.5) continue; const top = e.up + e.hold, k = s < e.up ? ease(s / e.up) : s < top ? 1 : s < top + e.down ? (e.blip ? Math.pow(1 - (s - top) / e.down, 1.7) : 1 - ease((s - top) / e.down)) : 0; up = Math.max(up, e.a * k); if (e.blip && s > top + e.down) up -= 0.018 * Math.sin(Math.PI * Math.min(1, (s - top - e.down) / 2.5)); if (s < top) thr = Math.max(thr, e.thr * (e.blip ? 1 : k)); else if (!e.blip) thr = Math.max(thr, e.thr * k); } return [up, thr]; }; }
 
@@ -67,7 +78,7 @@ export function tape(q, progress = () => {}) {
   const D = wet ? [engine(P.mix), engine(P.wood)] : [engine(P.mix)];
   const wave = wanderer(rnd, secs), pops = q.burble ? burbler(rnd, secs) : [], own = rough((q.seed || 1) * 7 + 3), hear = wet ? below(q.cfg, sr, own, secs) : ears(q.place, sr, own, secs), load = clamp(q.load || 0, 0, 1), afloat = wet || load > 0.01;
   const vary = q.vary === undefined ? 0.5 : clamp(q.vary, 0, 1), roam = vary <= 0.5 ? 2 * vary : 1 + 6 * (vary - 0.5), cap = 1.8 + Math.max(0, vary - 0.5) * 1.6;
-  const played = q.play || q.hold ? hand(rough((q.seed || 1) * 13 + 5), secs, q.rpm, red, vary, q.play, q.hold) : null; let easy = 1;
+  const played = q.runs ? runs(rough((q.seed || 1) * 17 + 9), secs, q.rpm, red, vary, q.play ? hand(rough((q.seed || 1) * 13 + 5), secs, q.rpm, red, vary * 0.6, true, false) : null) : q.play || q.hold ? hand(rough((q.seed || 1) * 13 + 5), secs, q.rpm, red, vary, q.play, q.hold) : null; let easy = 1;
   const B = 512, L = new Float32Array(B), R = new Float32Array(B), L2 = new Float32Array(B), R2 = new Float32Array(B), warm = Math.ceil((q.rpm < 500 ? 2.5 + 720 / q.rpm : 2.5) * sr / B) * B, fade = Math.round(FADE * sr), reach = Math.round(sr * (q.rpm < 500 ? 0.02 + 240 / q.rpm : Math.min(0.45, 0.02 + 240 / q.rpm))), base = Math.round(secs * sr), most = base + reach, total = warm + most + fade;
   const pcm = new Int16Array(most * 2), hl = new Float32Array(fade), hr = new Float32Array(fade), tl = new Float32Array(reach + fade + 1), tr = new Float32Array(reach + fade + 1); let level = 0, env = 0, from = 1, gain = 0, next = 0, peak = 0, sq = 0, n2 = 0;
   const put = (j, l, r) => { pcm[2 * j] = Math.round(soft(l) * 32767); pcm[2 * j + 1] = Math.round(soft(r) * 32767); };
