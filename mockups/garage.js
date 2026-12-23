@@ -72,10 +72,10 @@ export function garageSetChallenge(c) { S.challenge = c || null; }
 
 // ---- the engine on the dyno, to listen to: the old garage's audition (src/main.js stepDynoAudition), the same arithmetic
 const DY = { on: false, wot: false, pulling: false, pullT: 0, rpm: 850, boost: 0, thr: 0.08, boat: null, timer: 0, audio: null }, DY_PL = { thrust: 0, Q: 0, J: 0 };
-function stopEngine() { if (!DY.on && !DY.timer) return; DY.on = false; DY.wot = false; DY.pulling = false; clearInterval(DY.timer); DY.timer = 0; setDynoLive(false); if (DY.audio) DY.audio.stopPreview(); }
+function stopEngine(off) { if (!DY.on && !DY.timer) return; DY.on = false; DY.wot = false; DY.pulling = false; clearInterval(DY.timer); DY.timer = 0; setDynoLive(false); if (DY.audio) DY.audio.stopPreview(off === true ? { off: true } : null); } // off: she is switched off, and heard to stop
 function startEngine(audio) {
   stopEngine(); DY.audio = audio || null; DY.on = true; DY.rpm = 850; DY.boost = 0; DY.thr = 0.08; DY.boat = buildBoat(S.spec, 0);
-  if (DY.audio) { DY.audio.resume(); DY.audio.startPreview(S.spec); }
+  if (DY.audio) { DY.audio.resume(); DY.audio.startPreview(S.spec, { crank: true }); }
   DY.timer = setInterval(stepEngine, 25);
 }
 function stepEngine() {
@@ -289,7 +289,7 @@ export function renderGarage(host, ctxApp) {
   q('#gWind').oninput = (e) => { S.wind = +e.target.value; q('#gWindV').textContent = S.wind + ' m/s'; saveBench(); };
   if (q('#gClock')) q('#gClock').onchange = (e) => { if (e.target.value) setFree(until(freeAt(), +e.target.value)); redraw(); };
   if (q('#gHour')) q('#gHour').onchange = (e) => { S.hour = +e.target.value; saveBench(); };
-  q('#gEng').onclick = () => { if (DY.on) stopEngine(); else startEngine(ctxApp.getAudio()); redraw(); };
+  q('#gEng').onclick = () => { if (DY.on) stopEngine(true); else startEngine(ctxApp.getAudio()); redraw(); };
   { const rv = q('#gRev'), up = () => { DY.wot = false; }; rv.onpointerdown = (e) => { e.preventDefault(); DY.pulling = false; DY.wot = true; }; rv.onpointerup = rv.onpointerleave = rv.onpointercancel = up; }
   q('#gPull').onclick = (e) => { if (!DY.on) return; DY.pulling = !DY.pulling; DY.pullT = 0; DY.rpm = 900; DY.boost = 0; DY.wot = false; e.currentTarget.classList.toggle('on', DY.pulling); e.currentTarget.textContent = DY.pulling ? 'PULLING…' : 'DYNO PULL'; };
   q('#gTape').onclick = () => { stopEngine(); redraw(); openIdleTape(ctxApp, S.spec); };

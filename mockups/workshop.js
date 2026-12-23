@@ -441,8 +441,8 @@ export function renderWorkshop(host, ctxApp) {
   host.querySelector('#wsEngBtn')?.addEventListener('click', () => {
     engineOn = !engineOn;
     const aud = getAudio();
-    if (engineOn) { dynoRpm = 880; dynoThr = 0.08; dynoBoost = 0; pulling = false; if (aud) aud.startPreview(C.buildSpec(drawn(c))); startDynoTick(); }
-    else { clearInterval(dynoTimer); dynoTimer = null; wot = false; pulling = false; dynoThr = 0.08; if (aud) aud.stopPreview(); }
+    if (engineOn) { dynoRpm = 880; dynoThr = 0.08; dynoBoost = 0; pulling = false; if (aud) aud.startPreview(C.buildSpec(drawn(c)), { crank: true }); startDynoTick(); }
+    else { clearInterval(dynoTimer); dynoTimer = null; wot = false; pulling = false; dynoThr = 0.08; if (aud) aud.stopPreview({ off: true }); }
     renderWorkshop(host, ctxApp);
   });
   const wotBtn = host.querySelector('#wsWotBtn');

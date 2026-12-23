@@ -1,12 +1,20 @@
 // What the sound engine is told about a race on the water. The simulation knows nothing of this; it only reads.
 import { torqueNA, DT } from './sim.js';
 
+/** What has been using this engine up, and what is hurting it now. All of it is the race's own bookkeeping (src/sim.js, src/heat.js), read and never written, so the ears are told nothing that is not so.
+ *  rev, boost, run, heat: the wear it has taken in this race, by cause. old: what it brought to the line (nobody kept the cause). strain: torque over what the block holds, where 1 and up does harm: the same sum the race does, with the
+ *  limiter, the wear and the heat taken off. hot: how far past the hot line, 1 for each 30 degrees; at 2 it seizes. steam: the share of its water that has gone, while the rest is still at the boil. */
+function harmOf(x, gross) {
+  const h = x.ht, rev = x.dmgRev || 0, boost = x.dmgBoost || 0, run = x.dmgWear || 0, heat = h ? h.dmg : 0, hot = h && h.x > 0 ? h.x : 0;
+  return { rev, boost, run, heat, old: Math.max(0, (x.dmg || 0) - rev - boost - run - heat), hot, strain: x.tele.cut ? 0 : Math.max(0, gross * (1 - 0.3 * (x.dmg || 0)) * (h ? h.pw : 1) / Math.max(1, x.Tpk * x.spec.strength)),
+    steam: h ? h.lost * Math.max(0, Math.min(1, (h.Tc - h.boil + 8) / 8)) : 0 };
+}
 /** One frame of the race for audio.update(): both boats as they are now, heard from where the camera is. half: half the picture's width in its own pixels. */
 export function raceFrame(race, cam, half, slow, paused) {
   return { paused: !!paused, slow, boats: (race.solo ? race.boats.slice(0, 1) : race.boats).map((x) => {
     const gross = torqueNA(x, x.rpm) * (1 + 0.85 * x.boost) * x.throttle, dist = Math.abs(x.x - cam.x);
     return { spec: x.spec, rpm: x.rpm, redline: x.spec.redline, throttle: x.throttle, boost: x.spec.boostBar > 0 ? x.boost / x.spec.boostBar : 0, load: Math.min(1.5, x.tele.load || 0), torque: x.tele.torque || 0, speed: Math.abs(x.vx),
-      immersion: x.tele.imm !== undefined ? x.tele.imm : (x.launched ? 1 : 0), launched: !!x.launched, cut: !!x.tele.cut, dmg: x.dmg || 0, overboost: Math.max(0, gross / Math.max(1, x.Tpk * x.spec.strength)), wetLen: x.tele.wetLen || 0, shaftDrag: x.tele.shaftDrag || 0, waterAboard: x.waterAboard || 0, slam: x.launched ? x.tele.slam || 0 : 0,
+      immersion: x.tele.imm !== undefined ? x.tele.imm : (x.launched ? 1 : 0), launched: !!x.launched, cut: !!x.tele.cut, dmg: x.dmg || 0, overboost: Math.max(0, gross / Math.max(1, x.Tpk * x.spec.strength)), wetLen: x.tele.wetLen || 0, shaftDrag: x.tele.shaftDrag || 0, harm: harmOf(x, gross), waterAboard: x.waterAboard || 0, slam: x.launched ? x.tele.slam || 0 : 0,
       blown: !!x.blown, stalled: !!x.stalled, crashed: !!x.crashed, st: x.st ? { drive: x.st.drive, tail: x.st.tail, holed: x.st.holed, bladesLeft: x.st.bladesLeft, blades: x.st.blades } : null,
       dist, gain: Math.max(0.14, 1 - dist / 68) * (x.lane === 0 ? 1 : 0.72), pan: Math.max(-1, Math.min(1, (x.x - cam.x) * cam.ppm / half)) };
   }) };

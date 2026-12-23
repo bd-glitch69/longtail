@@ -1,6 +1,6 @@
 // Unified LONG/TAIL mockup shell controller (Pass A + B + C).
 import { openRadio, startRadio } from './radio.js';
-import { applyVolumes, vols, wireVolume } from './volume.js';
+import { applyVolumes, setSimulated, simulated, tryVolume, vols, wireVolume } from './volume.js';
 import * as C from '../src/career.js';
 import { mayRace } from './shakedown.js';
 import * as CH from '../src/champ.js';
@@ -148,10 +148,10 @@ function togglePierIdle() {
     if (state.pierIdle) {
       audio.resume();
       const sp = C.buildSpec(state.c);
-      audio.startPreview(sp);
+      audio.startPreview(sp, { crank: true });
       audio.updatePreview({ rpm: 920, throttle: 0.08, boost: 0, load: 0.05, torque: 10, speed: 0, immersion: 0, wetLen: 0, shaftDrag: 0, dmg: 0, overboost: 0, cut: false, launched: false, blown: false, stalled: false, crashed: false, slow: 1 }, sp);
     } else {
-      audio.stopPreview();
+      audio.stopPreview({ off: true });
     }
   }
   toast(state.pierIdle ? 'Engine idling at the pier (920 RPM).' : 'Engine shut down.');
@@ -310,6 +310,10 @@ function openSettings() {
       <h3>SOUND</h3>
       <label class="row-between" style="font-size:11.5px"><span>Engines</span><input type="range" id="stEngV" min="0" max="1" step="0.05" value="${vols.engine}"></label>
       <label class="row-between" style="font-size:11.5px;margin-top:4px"><span>River &amp; Rain</span><input type="range" id="stAmbV" min="0" max="1" step="0.05" value="${vols.river}"></label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;margin-top:6px">
+        <input type="checkbox" id="stSim" ${simulated() ? 'checked' : ''}>
+        <span><b>Simulated engine</b>: your own engine worked out as gas going through its pipes. About twice the work for this device; if the sound crackles, turn it off. Remembered on this device.</span>
+      </label>
     </div>
     <div class="panel" style="padding:8px">
       <h3>SAVE PROTECTION</h3>
@@ -345,6 +349,7 @@ function openSettings() {
   document.getElementById('stLow').onchange = (e) => { setLowPicture(e.target.checked); toast(`Picture: ${e.target.checked ? 'low' : 'full'} resolution.`); };
   wireVolume(document.getElementById('stEngV'), 'engine', ctxApp);
   wireVolume(document.getElementById('stAmbV'), 'river', ctxApp);
+  document.getElementById('stSim').onchange = (e) => { setSimulated(e.target.checked, ctxApp); toast(`Simulated engine ${e.target.checked ? 'ON' : 'OFF'}.`); tryVolume('engine', ctxApp, e.target); };
   document.getElementById('stDet').onclick = () => toast('Baseline hashes: c7c083ca 6fc86e90 ed8e6e5a 7928249e');
 }
 
@@ -555,7 +560,7 @@ addEventListener('hashchange', () => { if (!MENU.on && /c=/.test(location.hash))
 /** Leaving the front page, for wherever: the career begins or goes on, and is saved from here on. enter: before the next page is drawn. entered: after. */
 const enter = () => { if (!MENU.on) return; MENU.on = false; if (state.isNew) save(); };
 const entered = () => { resumeCatch(ctxApp); if (state.isNew) { state.isNew = false; toast('Day 1. Uncle Lek hands you the keys to the family boat and 10,000 baht.'); } save(); };
-const phoneUp = PHONE ? scened.then(() => import('./phone/shell.js')).then((m) => m.load({ state, ctxApp, enter, entered, leave, exportSave, importSave, online: onlineEnv })).then((p) => { PH = p; if (!MENU.on && takeChallenge()) return; PH.start(MENU.on ? 'menu' : ''); }) : null;
+const phoneUp = PHONE ? scened.then(() => import('./phone/shell.js')).then((m) => m.load({ state, ctxApp, enter, entered, leave, exportSave, importSave, online: onlineEnv })).then((p) => { PH = p; if (!MENU.on && takeChallenge()) return; PH.start(MENU.on ? 'menu' : ''); PH.soundCheck(); }) : null;
 if (PHONE) phoneUp.catch((e) => { console.error('phone shell', e); document.getElementById('page').innerHTML = '<p style="padding:16px">The game did not load. <a href="app.html" style="color:#19e3ff">Try again</a></p>'; });
 else if (MENU.on) showMenu(); else if (!takeChallenge()) go('pier');
 

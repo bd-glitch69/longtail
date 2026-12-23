@@ -1,7 +1,7 @@
 // LONG/TAIL acoustic profiles, physical parameter mapping, mixer schema, and override persistence.
 // Pure ES module (zero DOM dependencies except guarded localStorage helpers) so Node tests and AudioWorklet can share it.
 
-import { recipeOf, voiced } from './engine-mods.js';
+import { cleanMods, coolKind, exhaustOf, recipeOf, voiced, whole } from './engine-mods.js';
 export const AUDIO_STORAGE_KEY = 'longtail.audio.v1';
 
 // ---------------------------------------------------------------- Layer definitions (10 causal stems)
@@ -36,7 +36,7 @@ const BASE_ENG = {
   harmonicSmooth: 0.45, bodyBright: 0.48,
   intakeFreq: 190, intakeQ: 2.9, intakeHonk: 0.55,
   ironKnock: 0.0, dieselClatter: 0.0, clatterFreq: 2050,
-  valvetrainGain: 0.28, coolingFan: 0.0,
+  valvetrainGain: 0.28, headHz: 1250, coolingFan: 0.0,
   exhaustGain: 1.08, raspGain: 0.45,
 };
 
@@ -429,6 +429,29 @@ const SHAKE = { 1: 1.5, 2: 1.25, 3: 1.05, 4: 0.92, 5: 0.85, 6: 0.72, 8: 0.70, 10
 /** The same engine always has the same small differences between its cylinders, whichever boat it is in. */
 export function partSeed(id) { let h = 0x811c9dc5; const s = String(id); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0) || 1; }
 
+// ---------------------------------------------------------------- What is inside the engine besides the bang (class Insides in src/audio-dsp.js)
+// What turns the camshaft and the pumps: how much it runs with a noise of its own, how many teeth or links pass in a turn of the crank, and how loose it is. Estimates, like everything below; only which engine has which is meant to be right
+const TIMING = { gears: { noise: 2.9, order: 26, lash: 1.0 }, chain: { noise: 0.85, order: 21, lash: 0.05 }, belt: { noise: 0.45, order: 20, lash: 0 }, fine: { noise: 1.0, order: 33, lash: 0.05 } /* gears cut by people who care */ };
+const TIMED_BY = { pump: 'gears', twin: 'fine', tractor: 'gears', pickup: 'gears', truck: 'gears', bus: 'gears', banshee: 'gears', v10: 'gears', f1: 'fine', v12: 'fine', kei: 'belt', rally: 'belt', boxer: 'belt', v6: 'belt' }; // the rest have a chain
+// The fan the engine turns itself: on a belt with the water pump, or bolted to the flywheel of a small air-cooled engine (ratio 1). [how much, turns for each turn of the crank, blades]. An engine that is not here has an electric one, or none; one with coolingFan has that instead
+const OWN_FAN = { taxi: [0.7, 1.13, 5], four: [0.75, 1.17, 4], pickup: [1.0, 1.21, 7], tractor: [0.9, 1.09, 4], truck: [1.1, 1.07, 6], bus: [1.1, 0.93, 6], v10: [1.1, 0.91, 8], banshee: [1.0, 1.31, 6], v8: [0.9, 1.07, 5], six: [0.75, 1.11, 7], tiller: [0.7, 1, 12], scooter: [0.6, 1, 14], twin: [0.85, 1, 11] };
+const NO_GEN = ['pump', 'tiller', 'scooter', 'twin', 'two6', 'f1']; // a magneto on the flywheel, or a cranking handle
+/** e: the engine's own entry in ENGINE_PROFILES, as it came or as rebuilt. id, mods: whose recipe it is, and what has been changed. */
+export function insidesOf(e, id, mods, boosted) {
+  if (!e) return { pistonSlap: 0, injPump: 0, timeNoise: 0, timeOrder: 21, timeLash: 0, fanGain: 0, fanRatio: 1, fanBlades: 5, genGain: 0, genRatio: 2.27, airHiss: 0, finRing: 0 };
+  const r = recipeOf(id), m = (r && cleanMods(id, mods)) || {}, w = r && whole(id, m), oil = e.combustion === 'diesel', two = e.strokes === 2, rot = !!e.rotary, air = r ? coolKind(id, m) : 0, bore = rot || !w ? 88 : w.bore;
+  const t = rot ? { noise: 0.7, order: 11.33, lash: 0.05 } /* the fixed gear each rotor rolls round, and the seals sweeping the walls */ : two && !oil ? { noise: 0.7, order: 5.9, lash: 0 } /* needle rollers going round the crankpin */ : TIMING[TIMED_BY[id] || (oil ? 'gears' : 'chain')];
+  const fan = (!m.fan && !(e.coolingFan > 0.02) && !(air === 1) && OWN_FAN[id]) || [0, 1, 5];
+  return {
+    pistonSlap: rot ? 0.35 : clamp(Math.pow(bore / 88, 1.2) * (oil ? 1.5 : two ? 0.36 : 0.38) * (air ? 1.25 : 1) * ({ slug: 1.3, dome: 1.35 }[m.pist] || 1), 0, 2.5, 1), // a big one has further to go, and so has one in a bore that must be left loose because only air cools it
+    injPump: oil ? (m.spark === 'rail' ? 0.6 : 1) : 0, // one stroke for each cylinder. The high-pressure one feeds a rail, and is smoother
+    timeNoise: t.noise, timeOrder: t.order, timeLash: t.lash, fanGain: fan[0], fanRatio: fan[1], fanBlades: fan[2],
+    genGain: NO_GEN.includes(id) ? 0 : 0.5 * (air || m.pump === 'elec' ? 0.6 : 1), genRatio: oil ? 1.87 : 2.27, // the generator, and the water pump if the engine turns one
+    airHiss: (oil ? 0.05 : two ? 0.45 : rot ? 0.75 : 0.7) * (boosted ? 0.6 : 1) * ({ one: 1.2, stacks: 1.35, slide: 1.35 }[m.intake] || 1), // a diesel has no throttle to squeeze past
+    finRing: air ? ({ two6: 1, tiller: 0.8, scooter: 0.7, twin: 0.7, flat6: 0.45 }[id] || 0.7) : 0,
+  };
+}
+
 // ---------------------------------------------------------------- Parameter inspector schema
 export const SYNTH_PARAM_SCHEMA = [
   // Combustion
@@ -438,6 +461,7 @@ export const SYNTH_PARAM_SCHEMA = [
   { key: 'portOverlap',      group: 'Combustion', label: 'Port overlap',          min: 0,    max: 1.2,   step: 0.02,  unit: '' },
   { key: 'jitter',           group: 'Combustion', label: 'Cycle-to-cycle jitter', min: 0,    max: 0.4,   step: 0.01,  unit: '' },
   { key: 'crankRipple',      group: 'Combustion', label: 'Crank inertia ripple',  min: 0,    max: 0.9,   step: 0.02,  unit: '' },
+  { key: 'idleHunt',         group: 'Combustion', label: 'Idle hunts by itself',  min: 0,    max: 2.5,   step: 0.05,  unit: '' },
   { key: 'overrunPop',       group: 'Combustion', label: 'Overrun / limiter pops',min: 0,    max: 1.4,   step: 0.02,  unit: '' },
   // Exhaust Waveguide
   { key: 'runnerA',          group: 'Waveguide',  label: 'Runner A length',       min: 0.12, max: 1.4,   step: 0.01,  unit: 'm' },
@@ -475,7 +499,11 @@ export const SYNTH_PARAM_SCHEMA = [
   { key: 'ironKnock',        group: 'Mechanical', label: 'Cast-iron block knock', min: 0,    max: 1.5,   step: 0.02,  unit: '' },
   { key: 'dieselClatter',    group: 'Mechanical', label: 'Diesel injector tick',  min: 0,    max: 1.5,   step: 0.02,  unit: '' },
   { key: 'clatterFreq',      group: 'Mechanical', label: 'Injector clatter freq', min: 1400, max: 4500,  step: 25,    unit: 'Hz' },
-  { key: 'valvetrainGain',   group: 'Mechanical', label: 'Valvetrain zing',       min: 0,    max: 1.4,   step: 0.02,  unit: '' },
+  { key: 'headHz',           group: 'Mechanical', label: 'Cylinder head ring',    min: 700,  max: 2400,  step: 25,    unit: 'Hz' },
+  { key: 'valvetrainGain',   group: 'Mechanical', label: 'Valve gear',            min: 0,    max: 1.4,   step: 0.02,  unit: '' },
+  { key: 'pistonSlap',       group: 'Mechanical', label: 'Piston slap',           min: 0,    max: 2.5,   step: 0.02,  unit: '' },
+  { key: 'timeLash',         group: 'Mechanical', label: 'Loose timing gears',    min: 0,    max: 2.5,   step: 0.02,  unit: '' },
+  { key: 'airHiss',          group: 'Intake',     label: 'Air past the throttle', min: 0,    max: 2.0,   step: 0.02,  unit: '' },
   { key: 'coolingFan',       group: 'Mechanical', label: 'Cooling fan whir',      min: 0,    max: 1.2,   step: 0.02,  unit: '' },
   { key: 'gearMeshOrder',    group: 'Mechanical', label: 'Gear mesh order',       min: 0,    max: 36,    step: 1,     unit: 'x' },
   { key: 'gearWhineGain',    group: 'Mechanical', label: 'Gear whine level',      min: 0,    max: 1.4,   step: 0.02,  unit: '' },
@@ -498,6 +526,12 @@ export const SYNTH_PARAM_SCHEMA = [
   { key: 'raspGain',         group: 'Master',     label: 'Rasp turbulence mix',   min: 0,    max: 1.5,   step: 0.02,  unit: '' },
   { key: 'bodyBright',       group: 'Master',     label: 'Combustion brightness', min: 0.1,  max: 1.2,   step: 0.02,  unit: '' },
 ];
+
+/** How many exhausts there are to hear: two if the engine has two sides and they are not joined. A turbo has one way in, so behind one there is one. The same drawing the garage picture is made from. */
+function pipesOf(id, mods, turbine) {
+  if (turbine || !recipeOf(id)) return 1; const { d, w } = exhaustOf(id, mods);
+  return w.pair > 1 || ((w.lay === 'vee' || w.lay === 'flat' || w.lay === 'w') && d.join !== 'f') ? 2 : 1; // two engines on one shaft have one each
+}
 
 // ---------------------------------------------------------------- Helpers
 function clamp(v, lo, hi, def) {
@@ -594,6 +628,9 @@ export function inferPropId(spec) {
  * Resolve every physical and tuning-slider parameter into a flat, clamped DSP config object.
  * Changing ANY engine, part, extra, or sound-relevant tuning slider produces a causal acoustic shift.
  */
+/** Engines taken to have carburettors, and how badly they stumble when the throttle is snapped open: 0 not at all. The rest are taken to be injected. */
+const WET = { tiller: 0.8, scooter: 0.6, twin: 0.7, kei: 0.6, two6: 0.6, four: 0.5, flat6: 0.4, rotary: 0.4, v8: 0.6, v12: 0.4, taxi: 0.1 };
+
 export function resolveAcousticConfig(spec, overrides) {
   const s = spec || {};
   const engineId = inferEngineId(s);
@@ -668,6 +705,7 @@ export function resolveAcousticConfig(spec, overrides) {
     cycleDeg: e.cycleDeg,
     angles: e.angles.slice(),
     banks: e.banks.slice(),
+    pipes: e.banks.includes(1) ? pipesOf(engineId, s.mods, isTurboActive && !['roots', 'screw', 'nitrous', 'leaf'].includes(effectiveTurbo.kind)) : 1,
     combustion, strokes: e.strokes,
     rotary: e.rotary,
     turboKind: isTurboActive ? effectiveTurbo.kind : 'none',
@@ -687,7 +725,11 @@ export function resolveAcousticConfig(spec, overrides) {
     portOverlap: clamp(e.portOverlap * (0.7 + 0.55 * camPeakiness), 0, 1.2, e.portOverlap),
     jitter: clamp(e.jitter * (0.8 + 0.35 * camPeakiness), 0, 0.4, e.jitter),
     crankRipple: clamp(e.crankRipple * flyLight, 0, 0.9, e.crankRipple),
+    // Holding its own speed at idle. idleTau: how long friction would take to stop it, from the flywheel and a guess at the friction. idleAir: how late the correction comes. idleGain: how hard. idleStick: play in a diesel governor's rods
+    idleTau: clamp(inertia * 90 / (3 + 0.12 * kw * (oil ? 1.4 : 1)), 0.45, 3, 0.8), idleAir: oil ? 0.18 + 0.14 / e.cyl : 0.14 + 0.38 * clamp(e.camLope * (0.55 + 0.85 * camPeakiness), 0, 1.2, 0.3), idleGain: oil ? 6 : 1.7, idleStick: oil ? 0.003 + 0.024 / e.cyl : 0.002, idleHunt: 1,
     overrunPop: clamp(e.overrunPop * (0.7 + 0.5 * camPeakiness) * (oil ? 0.25 : 1.0), 0, 1.4, e.overrunPop),
+    // Between the throttle and the valves (src/audio-dsp.js: Breathing): how much room there is, against the size of the engine, and how much of its fuel has to wet the walls first. Guesses, engine by engine
+    manifold: oil ? 0 : e.strokes === 2 ? 1.2 : clamp(1.7 - camPeakiness, 0.5, 1.8, 1.2), wetFuel: oil ? 0 : WET[engineId] || 0.15,
     harmonicSmooth: e.harmonicSmooth,
     bodyBright: clamp(e.bodyBright * (0.85 + 0.24 * (1 / massScale) + 0.12 * (kwScale - 1)), 0.1, 1.2, e.bodyBright),
 
@@ -728,8 +770,10 @@ export function resolveAcousticConfig(spec, overrides) {
     ironKnock: clamp(e.ironKnock !== undefined ? e.ironKnock : (oil ? 0.9 : 0), 0, 1.5, 0),
     dieselClatter: e.dieselClatter,
     clatterFreq: clamp(e.clatterFreq / Math.sqrt(massScale), 1400, 4500, e.clatterFreq),
+    headHz: clamp((e.headHz || 1250) / Math.pow(massScale, 0.35), 700, 2400, 1250),
     valvetrainGain: clamp(e.valvetrainGain * (hasForged ? 1.20 : 1.0) * (hasStuds ? 1.05 : 1.0), 0, 1.4, e.valvetrainGain),
     forgedSlap: hasForged ? 0.45 : 0.0,
+    ...insidesOf(e, engineId, s.mods, isTurboActive), blockHz: clamp(850 / massScale, 500, 1300, 850), // pistons, pumps, gears, belts and the air going in
     coolingFan: e.coolingFan,
     gearMeshOrder: gb.meshOrder,
     gearWhineGain: gb.whineGain * (Math.abs(gearRatio - 1) > 0.01 ? 1.0 : gb.kind === 'none' ? 0.0 : 0.45),
@@ -761,6 +805,8 @@ export function resolveAcousticConfig(spec, overrides) {
     gearRattle: clamp(gv.rattle * (hasFlywheel ? 1.45 : 1) * (0.75 + 0.6 * e.crankRipple), 0, 2, 0),
     driveLash: clamp((gv.lash * 0.6 + sr.lash * 0.4) * (1 + 0.7 * wearShaft), 0, 2.5, 0.8),
     bovTail: hasIntercooler ? 0.30 : 0.19, chargeCool: hasIntercooler ? 1 : 0, iceHiss: hasIce ? 1 : 0,
+
+    sweptEach: recipeOf(engineId) ? whole(engineId, s.mods).each / 1000 : 0, // litres in one cylinder: what a starter has to turn over
 
     // Master / Balance
     exhaustGain: clamp(e.exhaustGain * (0.86 + 0.20 * kwScale), 0.2, 1.8, e.exhaustGain),

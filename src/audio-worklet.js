@@ -10,6 +10,7 @@ class LongtailEngineProcessor extends AudioWorkletProcessor {
     const seed = (options && options.processorOptions && options.processorOptions.seed) || 0x51a7f3;
     this.dsp = new BoatAudioDSP(sampleRate, seed);
     this.metering = false; this.dsp.meterOn = false;
+    this.asleep = false; // nobody can hear this voice (audio.js): it stands still and costs nothing
     this.framesSinceMeter = 0;
     this.meterEvery = Math.max(128, Math.round(sampleRate / 30)); // ~30 Hz meters
     this.port.onmessage = (e) => {
@@ -20,12 +21,13 @@ class LongtailEngineProcessor extends AudioWorkletProcessor {
       else if (m.type === 'mixer') this.dsp.setMixer(m.mix);
       else if (m.type === 'metering') { this.metering = !!m.on; this.dsp.meterOn = this.metering; }
       else if (m.type === 'reset') this.dsp.reset();
+      else if (m.type === 'sleep') this.asleep = !!m.on;
     };
   }
 
   process(_inputs, outputs) {
     const out = outputs[0];
-    if (!out || !out[0]) return true;
+    if (this.asleep || !out || !out[0]) return true;
     const outL = out[0];
     const outR = out[1] || out[0];
     const n = outL.length;

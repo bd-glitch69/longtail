@@ -186,7 +186,7 @@ function over(dt) {
 
 // ---- an engine to listen to: the garage's own arithmetic (garage.js: stepEngine), out of gear
 function engine(on) {
-  const a = F.acts.audio && F.acts.audio(); F.on = on; F.rev = false; F.rpm = on ? 850 : 0; F.thr = 0.08; F.boost = 0; F.boat = null; if (a) { if (on) { a.resume(); a.startPreview(F.spec); } else a.stopPreview(); } const b = F.el.querySelector('[data-f=engine]'); b.textContent = on ? 'STOP' : 'START'; b.classList.toggle('on', on); if (!on) F.el.querySelector('#fabRpm').textContent = '';
+  const a = F.acts.audio && F.acts.audio(); F.on = on; F.rev = false; F.rpm = on ? 850 : 0; F.thr = 0.08; F.boost = 0; F.boat = null; if (a) { if (on) { a.resume(); a.startPreview(F.spec, { crank: true }); } else a.stopPreview({ off: true }); } const b = F.el.querySelector('[data-f=engine]'); b.textContent = on ? 'STOP' : 'START'; b.classList.toggle('on', on); if (!on) F.el.querySelector('#fabRpm').textContent = '';
 }
 function turn(dt) {
   const s = F.spec, b = F.boat || (F.boat = buildBoat(s, 0)), h = 1 / 240; let cut = false, Te = 0; F.owe = Math.min(0.1, (F.owe || 0) + dt);

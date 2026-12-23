@@ -660,6 +660,7 @@ canvas#raceCanvas {
 .it-rows { display: flex; flex-direction: column; gap: 8px; } .it-row { display: grid; grid-template-columns: 84px 1fr 84px; gap: 10px; align-items: center; } .it-row > b { color: var(--yel); text-align: right; white-space: nowrap; } .it-row input { width: 100%; min-height: 32px; } .it-where { grid-template-columns: 84px 1fr; }
 .it-places { display: flex; flex-wrap: wrap; gap: 6px; } .it-places button { min-height: 40px; } .it-tick { display: flex; gap: 8px; align-items: center; min-height: 32px; cursor: pointer; } .it-tick input { width: 18px; height: 18px; }
 .it-bar { height: 8px; background: #1a1f2e; visibility: hidden; } .it-bar.on { visibility: visible; } .it-bar i { display: block; height: 100%; width: 0; background: var(--pink); } #itSay { min-height: 1.4em; } .it-acts { display: flex; flex-wrap: wrap; gap: 8px; } .it-acts button { flex: 1 1 160px; min-height: 44px; } .it-acts button[hidden] { display: none; }
+.it-row[hidden], .it-deck[hidden] { display: none; } .it-tick.off { opacity: 0.45; } .it-deck { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; } .it-deck > button { min-height: 44px; } .it-deck label { display: flex; gap: 8px; align-items: center; justify-content: flex-end; } .it-deck select { min-height: 44px; width: 7.5em; } .it-deck > div { grid-column: 1 / -1; }
 
 /* ================= PHONE PORTRAIT (< 860px) ================= */
 @media (max-width: 859px) {
