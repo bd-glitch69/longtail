@@ -1,0 +1,24 @@
+// What the sound engine is told about a race on the water. The simulation knows nothing of this; it only reads.
+import { torqueNA, DT } from './sim.js';
+
+/** One frame of the race for audio.update(): both boats as they are now, heard from where the camera is. half: half the picture's width in its own pixels. */
+export function raceFrame(race, cam, half, slow, paused) {
+  return { paused: !!paused, slow, boats: (race.solo ? race.boats.slice(0, 1) : race.boats).map((x) => {
+    const gross = torqueNA(x, x.rpm) * (1 + 0.85 * x.boost) * x.throttle, dist = Math.abs(x.x - cam.x);
+    return { spec: x.spec, rpm: x.rpm, redline: x.spec.redline, throttle: x.throttle, boost: x.spec.boostBar > 0 ? x.boost / x.spec.boostBar : 0, load: Math.min(1.5, x.tele.load || 0), torque: x.tele.torque || 0, speed: Math.abs(x.vx),
+      immersion: x.tele.imm !== undefined ? x.tele.imm : (x.launched ? 1 : 0), launched: !!x.launched, cut: !!x.tele.cut, dmg: x.dmg || 0, overboost: Math.max(0, gross / Math.max(1, x.Tpk * x.spec.strength)), wetLen: x.tele.wetLen || 0, shaftDrag: x.tele.shaftDrag || 0, waterAboard: x.waterAboard || 0, slam: x.launched ? x.tele.slam || 0 : 0,
+      blown: !!x.blown, stalled: !!x.stalled, crashed: !!x.crashed, st: x.st ? { drive: x.st.drive, tail: x.st.tail, holed: x.st.holed, bladesLeft: x.st.bladesLeft, blades: x.st.blades } : null,
+      dist, gain: Math.max(0.14, 1 - dist / 68) * (x.lane === 0 ? 1 : 0.72), pan: Math.max(-1, Math.min(1, (x.x - cam.x) * cam.ppm / half)) };
+  }) };
+}
+const SAME = { amber: 1, green: 1, foul: 1, blow: 1, crash: 1, stall: 1, finish: 1 };
+/** The bangs and bells: an event of the race, as a sound. */
+export function raceEvent(audio, race, e) {
+  if (!audio) return; if (SAME[e.type]) audio.event(e.type); else if (e.type === 'struct') audio.event(e.part === 'prop' ? 'ping' : e.part === 'shaft' ? 'snap' : 'crack', { hullMat: race.boats[e.boat].spec.hullMat, shaftId: race.boats[e.boat].spec.shaftId, propId: race.boats[e.boat].spec.propId });
+}
+/** Once a tick: the hull creaking before it breaks, and landing on the water. cd holds the two countdowns between sounds. */
+export function raceTick(audio, race, cd) {
+  cd.creak -= DT; cd.slam -= DT; if (!audio) return; const b0 = race.boats[0], st = b0.st;
+  if (st && st.u && cd.creak <= 0 && !b0.crashed) { const u = Math.max(st.u.hull, st.u.skin, st.u.tors, st.u.tube); if (u > 0.6) { cd.creak = 0.3; audio.event('creak', { intensity: Math.min(1, (u - 0.6) / 0.5), hullMat: b0.spec.hullMat }); } }
+  for (let k = 0; k < 2; k++) { const b = race.boats[k]; if (!b.crashed && b.tele.slam > 30000 && b.vy < -0.4 && cd.slam <= 0) { cd.slam = 0.25; audio.event('splash', Math.min(1, b.tele.slam / 120000) * (k === 0 ? 1 : 0.6)); } }
+}

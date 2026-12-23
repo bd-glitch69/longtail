@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LONG/TAIL — Acoustic Test Bench</title>
+<style>
+  :root {
+    --bg: #07080e;
+    --bg1: #0e101a;
+    --card: #131624;
+    --card2: #191d2f;
+    --line: #ffffff1c;
+    --pink: #ff2e93;
+    --cyan: #19e3ff;
+    --yel: #ffe14a;
+    --ora: #ff7a1a;
+    --good: #45e6a8;
+    --bad: #ff3b3b;
+    --mut: #9aa0b8;
+    --txt: #eef0f7;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    background: radial-gradient(1200px 500px at 85% -10%, #ff2e931a, transparent 60%),
+                radial-gradient(1000px 500px at 10% -5%, #19e3ff16, transparent 58%),
+                var(--bg);
+    color: var(--txt);
+    font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  }
+  .shell { max-width: 1460px; margin: 0 auto; padding: 10px 12px 28px; display: flex; flex-direction: column; gap: 10px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    padding: 10px 14px; background: rgba(16, 18, 30, 0.94);
+    border: 1px solid var(--line); border-top: 3px solid var(--pink); border-radius: 10px;
+  }
+  header h1 { margin: 0; font-size: 20px; font-style: italic; color: var(--yel); letter-spacing: 0.04em; text-shadow: 2px 2px 0 var(--pink); }
+  header h1 span { color: var(--cyan); }
+  header .sub { color: var(--mut); font-size: 11px; margin-right: auto; }
+  .badge { font-size: 10px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); background: #0006; color: var(--mut); }
+  .badge.on { color: var(--good); border-color: #45e6a877; background: #45e6a818; }
+  .badge.warn { color: var(--ora); border-color: #ff7a1a77; background: #ff7a1a18; }
+
+  button {
+    font: inherit; font-weight: 700; font-size: 11px; color: #0c0e16;
+    background: var(--yel); border: 0; border-bottom: 2px solid #9e840d;
+    padding: 6px 10px; border-radius: 6px; cursor: pointer; letter-spacing: 0.03em;
+    transition: filter .1s, transform .05s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.12); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.42; cursor: default; }
+  button.alt { background: var(--cyan); border-bottom-color: #0e8296; }
+  button.pk { background: var(--pink); border-bottom-color: #9e1458; color: #fff; }
+  button.ghost { background: #ffffff10; color: var(--txt); border: 1px solid var(--line); border-bottom-width: 1px; font-weight: 600; }
+  button.ghost.on { border-color: var(--cyan); color: var(--cyan); background: #19e3ff1a; }
+  button.bad { background: #ff3b3b28; color: #ff9494; border: 1px solid #ff3b3b66; }
+  button.on { box-shadow: 0 0 0 2px #fff, 0 0 12px #ff2e9380; }
+  button.sm { padding: 3px 7px; font-size: 10px; }
+
+  select, input[type="number"], input[type="file"] {
+    font: inherit; font-size: 11px; color: var(--txt); background: #0a0c14;
+    border: 1px solid #ffffff30; border-radius: 5px; padding: 4px 6px;
+  }
+  input[type="range"] { accent-color: var(--pink); cursor: pointer; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    box-shadow: 0 4px 18px #0005;
+  }
+  .card h2 {
+    margin: 0 0 8px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--cyan); display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--line); padding-bottom: 5px;
+  }
+  .card h2 small { text-transform: none; letter-spacing: 0; color: var(--mut); font-weight: 400; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .parts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 7px; }
+  .field { display: flex; flex-direction: column; gap: 2px; }
+  .field label { font-size: 10px; color: var(--mut); text-transform: uppercase; letter-spacing: 0.08em; }
+  .extras-row { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .extras-row label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 11px; color: var(--txt); }
+  .extras-row input { accent-color: var(--pink); }
+
+  .analyzers { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+  @media (max-width: 960px) { .analyzers { grid-template-columns: 1fr; } }
+  canvas.viz { width: 100%; height: 185px; display: block; background: #070910; border: 1px solid #ffffff1a; border-radius: 7px; }
+  .telem-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 6px; margin-top: 8px;
+  }
+  .tcell {
+    background: #0a0c14; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
+  }
+  .tcell .k { font-size: 9px; color: var(--mut); text-transform: uppercase; letter-spacing: 0.08em; }
+  .tcell .v { font-size: 13px; font-weight: 700; color: var(--yel); font-variant-numeric: tabular-nums; }
+  .tcell .v.cyan { color: var(--cyan); }
+  .tcell .v.pink { color: var(--pink); }
+  .tcell .v.bad { color: var(--bad); }
+
+  .mid-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 10px; }
+  @media (max-width: 1000px) { .mid-grid { grid-template-columns: 1fr; } }
+
+  .ctrl-row { display: grid; grid-template-columns: 11.5em 1fr 5.5em; gap: 8px; align-items: center; margin: 3px 0; }
+  .ctrl-row label { color: #d8dcef; font-size: 11px; }
+  .ctrl-row output { text-align: right; color: var(--yel); font-weight: 700; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  .macros { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+
+  /* 10-channel mixer */
+  .mixer-grid {
+    display: grid; grid-template-columns: repeat(10, minmax(76px, 1fr)); gap: 6px; overflow-x: auto; padding-bottom: 4px;
+  }
+  .strip {
+    background: #0a0c14; border: 1px solid var(--line); border-radius: 8px; padding: 7px 5px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+  }
+  .strip-bar { width: 100%; height: 4px; border-radius: 2px; }
+  .strip-name { font-size: 10px; font-weight: 700; text-align: center; white-space: nowrap; }
+  .strip-full { font-size: 8.5px; color: var(--mut); text-align: center; line-height: 1.15; height: 2.3em; }
+  .strip-ms { display: flex; gap: 3px; }
+  .ms-btn {
+    width: 24px; height: 20px; padding: 0; font-size: 9.5px; border-radius: 4px;
+    background: #ffffff12; color: var(--mut); border: 1px solid var(--line); border-bottom-width: 1px;
+  }
+  .ms-btn.mute.on { background: var(--bad); color: #fff; border-color: var(--bad); box-shadow: none; }
+  .ms-btn.solo.on { background: var(--yel); color: #000; border-color: var(--yel); box-shadow: none; }
+  .fader-wrap {
+    display: flex; align-items: center; justify-content: center; gap: 5px; height: 112px; width: 100%;
+  }
+  .fader-vert {
+    -webkit-appearance: slider-vertical; writing-mode: vertical-lr; direction: rtl;
+    width: 18px; height: 104px; accent-color: var(--cyan);
+  }
+  .meter {
+    width: 10px; height: 104px; background: #141827; border: 1px solid #ffffff1a; border-radius: 3px;
+    position: relative; overflow: hidden;
+  }
+  .meter-rms { position: absolute; left: 0; right: 0; bottom: 0; background: var(--good); transition: height 40ms linear; }
+  .meter-pk { position: absolute; left: 0; right: 0; height: 2px; background: var(--yel); bottom: 0; }
+  .strip-db { font-size: 9.5px; color: var(--yel); font-variant-numeric: tabular-nums; }
+
+  .space-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+  }
+
+  /* Inspector tabs */
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .tab-btn {
+    padding: 5px 11px; border-radius: 6px; font-size: 11px;
+    background: #ffffff0c; color: var(--mut); border: 1px solid var(--line); border-bottom-width: 1px;
+  }
+  .tab-btn.on { background: var(--cyan); color: #07080e; border-color: var(--cyan); box-shadow: none; }
+  .param-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 4px 18px;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 10px; color: var(--mut); margin-top: 5px; }
+  .legend span i { display: inline-block; width: 9px; height: 2px; vertical-align: middle; margin-right: 4px; }
+  .quiz-box {
+    background: #ff2e9314; border: 1px solid #ff2e9366; border-radius: 8px; padding: 7px 10px;
+    display: none; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px;
+  }
+  .quiz-box.on { display: flex; }
+  .status-line { color: var(--good); font-size: 11px; margin-left: auto; }
+</style>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="LONG/TAIL"><meta name="apple-mobile-web-app-status-bar-style" content="black"><script defer src="./offline.js"></script></head>
+<body>
+<div class="shell">
+  <header>
+    <div>
+      <h1>LONG<span>/</span>TAIL <span style="font-size:13px;color:var(--txt);font-style:normal;font-weight:600">ACOUSTIC TEST BENCH</span></h1>
+      <div class="sub">Sample-accurate 1D waveguide &amp; polyphonic combustion synth &middot; zero-allocation DSP &middot; direct game override sync</div>
+    </div>
+    <span id="engineBadge" class="badge">AUDIO OFF</span>
+    <span id="dspBadge" class="badge">-- &mu;s</span>
+    <button id="btnPower" class="pk">START AUDIO</button>
+    <button id="btnBack" class="ghost">&larr; GAME</button>
+  </header>
+
+  <!-- Build & A/B / Blind Quiz -->
+  <section class="card">
+    <h2>
+      <span>Engine &amp; Parts Rig</span>
+      <span class="toolbar">
+        <button id="btnLoadGame" class="ghost sm">Load Game Boat</button>
+        <button id="btnStoreA" class="ghost sm">Store A</button>
+        <button id="btnStoreB" class="ghost sm">Store B</button>
+        <button id="btnAB" class="alt sm" disabled>A / B</button>
+        <button id="btnQuiz" class="pk sm">Blind Quiz</button>
+        <button id="btnSaveOv" class="sm">Save Overrides to Game</button>
+        <button id="btnExport" class="ghost sm">Export JSON</button>
+        <button id="btnImport" class="ghost sm">Import JSON</button>
+        <button id="btnResetEng" class="ghost sm">Reset Engine</button>
+        <button id="btnResetAll" class="bad sm">Reset All</button>
+        <input id="fileImport" type="file" accept=".json,application/json" style="display:none">
+      </span>
+    </h2>
+    <div id="rigSelectors" class="parts-grid"></div>
+    <div id="extrasRow" class="extras-row"></div>
+    <div id="quizBox" class="quiz-box">
+      <b style="color:var(--yel)">BLIND EAR TEST:</b>
+      <span id="quizPrompt">Listen closely (eyes closed!) and identify the engine / fault.</span>
+      <button id="btnQuizReveal" class="alt sm">Reveal Answer</button>
+      <button id="btnQuizNext" class="ghost sm">Another</button>
+      <button id="btnQuizExit" class="ghost sm">Exit Quiz</button>
+    </div>
+  </section>
+
+  <!-- Real-time analyzers -->
+  <section class="card">
+    <h2>
+      <span>Real-Time Acoustic Analyzers</span>
+      <small id="peakReadout">Peak: -- dBFS</small>
+    </h2>
+    <div class="analyzers">
+      <div>
+        <canvas id="cvScope" class="viz"></canvas>
+        <div class="legend"><span><i style="background:#45e6a8"></i>Time-domain waveform (composite output)</span></div>
+      </div>
+      <div>
+        <canvas id="cvFFT" class="viz"></canvas>
+        <div class="legend">
+          <span><i style="background:#19e3ff"></i>FFT (20 Hz–20 kHz, log)</span>
+          <span><i style="background:#ffe14a"></i>Crank 0.5×–10×</span>
+          <span><i style="background:#ff2e93"></i>Firing order</span>
+          <span><i style="background:#45e6a8"></i>Prop BPF</span>
+          <span><i style="background:#ff7a1a"></i>Turbo whine</span>
+        </div>
+      </div>
+    </div>
+    <div id="telemStrip" class="telem-strip"></div>
+  </section>
+
+  <!-- Transport & Faults -->
+  <div class="mid-grid">
+    <section class="card">
+      <h2>
+        <span>Dyno &amp; Engine Transport</span>
+        <span class="toolbar">
+          <button id="btnModeDyno" class="ghost sm on">Physics Dyno</button>
+          <button id="btnModeManual" class="ghost sm">Manual RPM</button>
+          <button id="btnWOT" class="pk sm">HOLD: WOT [Space]</button>
+        </span>
+      </h2>
+      <div id="transportRows"></div>
+      <div class="macros">
+        <button data-macro="blips" class="ghost sm">Idle + Blips</button>
+        <button data-macro="pull" class="alt sm">Full Dyno Pull</button>
+        <button data-macro="vent" class="ghost sm">Choppy Ventilation</button>
+        <button data-macro="limiter" class="ghost sm">Limiter Bounce</button>
+        <button data-macro="knock" class="bad sm">Over-Boost Knock</button>
+        <button data-macro="misfire" class="bad sm">Worn Misfire</button>
+        <button data-macro="stopmacro" class="ghost sm">Stop Macro</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>Mechanical Diagnostics &amp; Events</span>
+        <small>Test audible failure &amp; warning cues</small>
+      </h2>
+      <div id="faultRows"></div>
+      <div class="macros" id="eventBtns">
+        <button data-ev="blow" class="bad sm">Blow Engine</button>
+        <button data-ev="stall" class="ghost sm">Stall</button>
+        <button data-ev="snap" class="bad sm">Snap Shaft</button>
+        <button data-ev="ping" class="bad sm">Throw Blade</button>
+        <button data-ev="crack" class="bad sm">Crack Hull</button>
+        <button data-ev="creak" class="ghost sm">Hull Creak</button>
+        <button data-ev="splash" class="ghost sm">Wave Slam</button>
+        <button data-ev="green" class="alt sm">Start Tree</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- 10-channel mixer -->
+  <section class="card">
+    <h2>
+      <span>10-Channel Causal Layer Mixer</span>
+      <span class="toolbar">
+        <label style="color:var(--mut);font-size:10px;text-transform:uppercase;display:flex;align-items:center;gap:6px">
+          Master
+          <input id="masterGain" type="range" min="0" max="1.8" step="0.02" value="1.0" style="width:110px">
+          <output id="masterDb" style="color:var(--yel);min-width:48px;text-align:right">0.0 dB</output>
+        </label>
+        <button id="btnClearMS" class="ghost sm">Clear M/S</button>
+      </span>
+    </h2>
+    <div id="mixerGrid" class="mixer-grid"></div>
+    <div class="space-bar">
+      <label style="display:flex;align-items:center;gap:6px">
+        <span style="color:var(--mut);font-size:10px;text-transform:uppercase">River Space IR</span>
+        <select id="irPreset">
+          <option value="canal">Thai Canal (tight slap + reflections)</option>
+          <option value="river">Wide River (open decay)</option>
+          <option value="pier">Wooden Pier (short boxy slap)</option>
+          <option value="dry">Dry Studio (no river reverb)</option>
+          <option value="custom" id="irCustomOpt" disabled>Custom IR WAV</option>
+        </select>
+      </label>
+      <label style="display:flex;align-items:center;gap:6px">
+        <span style="color:var(--mut);font-size:10px;text-transform:uppercase">Load Custom IR</span>
+        <input id="irFile" type="file" accept="audio/*,.wav,.ogg,.mp3">
+      </label>
+      <span id="statusLine" class="status-line"></span>
+    </div>
+  </section>
+
+  <!-- Parameter Inspector & Tuning Sliders -->
+  <section class="card">
+    <h2>
+      <span>Synthesis Parameter Inspector &amp; Garage Tuning Sliders</span>
+      <small id="inspectorHint">Edits apply immediately in real time</small>
+    </h2>
+    <div id="inspectorTabs" class="tabs"></div>
+    <div id="inspectorGrid" class="param-grid"></div>
+  </section>
+</div>
+<script type="module" src="src/bench.js"></script>
+</body>
+</html>

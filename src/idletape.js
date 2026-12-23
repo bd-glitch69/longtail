@@ -1,0 +1,84 @@
+// An engine left running, as a recording that goes round for ever without a seam. It is the game's own engine sound (audio-dsp.js), made as fast as the machine can make it instead of as it is heard.
+// How the seam is hidden: everything that wanders comes back to where it started by the end, a little more than is wanted is made, the cut is moved until the firing at the end lies on the firing at the
+// start, and the two are faded across each other for half a second.
+import { BoatAudioDSP } from './audio-dsp.js';
+
+export const RATE = 44100, FIVE = 300;
+const TAU = Math.PI * 2, FADE = 0.5, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Where you stand. mix: how much of each part of the engine reaches you there. */
+export const PLACES = {
+  bay: { name: 'Engine bay', note: 'Head in the works: valves, gears and the air going in.', mix: { exhaust: 0.4, rasp: 0.3, intake: 1.7, boost: 1.5, mech: 2.7, gear: 1.8, prop: 0.2, hydro: 0.5, space: 0 } },
+  pipe: { name: 'Exhaust', note: 'Standing behind the pipe, which is not advised.', mix: { exhaust: 1.25, rasp: 1.9, intake: 0.3, boost: 0.6, mech: 0.3, gear: 0.25, prop: 0.4, hydro: 0.2, space: 0.4 } },
+  bank: { name: 'Riverbank', note: 'Thirty metres off, with the water in between.', mix: { exhaust: 1.1, rasp: 0.7, intake: 0.45, boost: 0.8, mech: 0.4, gear: 0.5, prop: 1, hydro: 0.7, space: 1 } },
+  under: { name: 'Under the boat', note: 'Eyes shut, holding your breath, propeller somewhere near your feet.', mix: { exhaust: 1.5, rasp: 0.1, intake: 0.05, boost: 0.1, mech: 0.2, gear: 0.1, prop: 0.1, hydro: 0.1, space: 0 }, wood: { exhaust: 0.05, rasp: 0.05, intake: 0.05, boost: 0.05, mech: 0.35, gear: 0.7, prop: 1.9, hydro: 2.6, space: 0 } }, // mix: what comes down through the water; wood: what comes through the hull and the shaft
+};
+export const rough = (seed) => { let h = (seed >>> 0) || 1; return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; }; };
+
+/** What the revs do over the recording: a sum of slow waves, each of which goes round a whole number of times. */
+function wanderer(rnd, secs) { const w = [[41, 0.9], [23, 0.8], [11, 0.7], [6.3, 0.5], [3.1, 0.35], [1.4, 0.2]].map(([p, a]) => ({ f: TAU * Math.max(1, Math.round(secs / p)) / secs, a, p: rnd() * TAU })), sum = w.reduce((s, x) => s + x.a, 0); return (t) => w.reduce((s, x) => s + x.a * Math.sin(x.f * t + x.p), 0) / sum; }
+/** When she burbles, and how hard. Never close to the seam. */
+function burbler(rnd, secs) { const L = []; if (secs < 20) return [{ t: secs * 0.4, n: 4, a: 0.8 }]; for (let t = 4 + rnd() * 8; t < secs - 3; t += 6 + rnd() * rnd() * 26) L.push({ t, n: 2 + Math.floor(rnd() * 4), a: 0.45 + 0.55 * rnd() }); return L; }
+
+/** The air between the engine and your ears. */
+function ears(place, sr, rnd, secs) {
+  const N = 16384, bl = new Float32Array(N), br = new Float32Array(N), at = (ms) => Math.max(1, Math.round(ms * sr / 1000)); let i = 0;
+  const taps = place === 'bay' ? [[2.9, 0.3, 0.16], [4.7, 0.14, 0.26], [7.9, 0.15, 0.1]] : place === 'bank' ? [[21, 0.3, 0.2], [58, 0.16, 0.24], [95, 0.14, 0.1], [165, 0.07, 0.1], [240, 0.06, 0.04]] : [[6.1, 0.08, 0.12]];
+  const T = taps.map(([ms, l, r]) => [at(ms), at(ms * 1.07), l, r]), a = 1 - Math.exp(-TAU * 7200 / sr), e = 1 - Math.exp(-TAU * 2300 / sr), w1 = 1 - Math.exp(-TAU * 420 / sr), w2 = 1 - Math.exp(-TAU * 60 / sr), breeze = wanderer(rnd, secs), lap = wanderer(rnd, secs); let l1 = 0, l2 = 0, r1 = 0, r2 = 0, el = 0, er = 0, wl = 0, wr = 0, vl = 0, vr = 0;
+  return (L, R, n, t) => { const far = place === 'bank', g = far ? 0.85 + 0.15 * breeze(t) : 1, w = far ? 0.055 * (1 + 0.6 * lap(t * 1)) : 0;
+    for (let k = 0; k < n; k++) { let l = L[k], r = R[k]; if (far) { l1 += (l - l1) * a; l2 += (l1 - l2) * a; r1 += (r - r1) * a; r2 += (r1 - r2) * a; l = l2 * g; r = r2 * g; }
+      bl[i] = l; br[i] = r; let x = 0, y = 0; for (const [d, d2, gl, gr] of T) { x += bl[(i - d) & (N - 1)] * gl; y += br[(i - d2) & (N - 1)] * gr; } i = (i + 1) & (N - 1);
+      if (far) { el += (x - el) * e; er += (y - er) * e; x = el; y = er; const q = rnd() * 2 - 1, p = rnd() * 2 - 1; wl += (q - wl) * w1; wr += (p - wr) * w1; vl += (wl - vl) * w2; vr += (wr - vr) * w2; x += (wl - vl) * w; y += (wr - vr) * w; }
+      L[k] = l + x; R[k] = r + y; } };
+}
+/** Under the water. The exhaust is only a thud by the time it has come through the surface; the planks and the shaft are in the water with you, so they are close; the blades beat past; and the air they drag
+ *  down goes back up as bubbles. A bubble rings at one note, set by its size (Minnaert: 3.26 m/s over its radius), and the note rises as it nears the top and breaks. */
+function below(cfg, sr, rnd, secs) {
+  const lp = (f) => 1 - Math.exp(-TAU * f / sr), a = lp(280), hp = lp(48), b = lp(2600), c1 = lp(1300), c2 = lp(130), roll = wanderer(rnd, secs), blades = cfg.blades || 3, V = Array.from({ length: 28 }, () => ({ e: 0 })); let x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0, n1 = 0, n2 = 0, m1 = 0, m2 = 0, turn = 0, deep = 0;
+  return (L, R, n, t, L2, R2, rpm, red, load) => {
+    const v = clamp(rpm / red, 0.05, 1), step = rpm / 60 / Math.max(0.4, cfg.gearRatio || 1) * blades / sr, wash = (0.3 + 0.75 * v + 0.35 * load) * (1 + 0.25 * roll(t)), often = (5 + 46 * v + 30 * load) / sr;
+    for (let k = 0; k < n; k++) {
+      x1 += (L[k] + R[k] - x1) * a; x2 += (x1 - x2) * a; deep += (x2 - deep) * hp; const thud = (x2 - deep) * 1.5; y1 += (L2[k] - y1) * b; y2 += (y1 - y2) * b; z1 += (R2[k] - z1) * b; z2 += (z1 - z2) * b;
+      turn += step; if (turn >= 1) turn -= 1; const beat = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.cos(TAU * turn), 2), q = rnd() * 2 - 1, p = rnd() * 2 - 1; n1 += (q - n1) * c1; n2 += (n1 - n2) * c2; m1 += (p - m1) * c1; m2 += (m1 - m2) * c2; let l = thud + y2 * 1.5 + (n1 - n2) * wash * beat, r = thud + z2 * 1.5 + (m1 - m2) * wash * beat;
+      if (rnd() < often) { const s = V.find((w) => w.e < 0.0004); if (s) { const big = Math.pow(rnd(), 2.2), f = 3.26 / (0.0014 + 0.0125 * big); s.f = f * TAU / sr; s.up = 1 + (0.6 + 2.2 * rnd()) / sr; s.d = Math.exp(-(0.13 * f + 6) / sr * (0.5 + 0.35 * rnd())); s.e = (0.05 + 0.2 * rnd() * rnd()) * (0.55 + big); s.in = 0; s.p = 0; s.g = 0.12 + 0.76 * rnd(); } }
+      for (const s of V) if (s.e >= 0.0004) { s.in += (1 - s.in) * 0.02; s.p += s.f; s.f *= s.up; s.e *= s.d; const o = Math.sin(s.p) * s.e * s.in; l += o * (1 - s.g); r += o * s.g; }
+      L[k] = l; R[k] = r; } };
+}
+/** Loud passages are rounded off, never cut off. */
+const soft = (x) => { const m = x < 0 ? -x : x; return m < 0.7 ? x : (x < 0 ? -1 : 1) * (0.7 + 0.29 * Math.tanh((m - 0.7) / 0.29)); };
+
+/** The work itself. q: { cfg, layers (the player's own mix), rpm, load 0..1, spool, boosted, place, wander, burble, seconds, seed }. Gives { pcm, frames, join }: 16 bits, two channels. */
+export function tape(q, progress = () => {}) {
+  const sr = q.rate || RATE, secs = q.seconds || FIVE, rnd = rough(q.seed || 0x1d1e), P = PLACES[q.place] || PLACES.bay, wet = !!P.wood, red = q.cfg.redline || 6000, diesel = q.cfg.combustion === 'diesel';
+  // Under the boat it is run twice in step, from the same seed: once for what comes through the water and once for what comes through the wood. No part is silent in either, or they would fall out of step
+  const seed = rnd() * 4294967296 >>> 0, engine = (mix) => { const d = new BoatAudioDSP(sr, seed), layers = {}; d.meterOn = false; d.setConfig(q.cfg); for (const k in q.layers) layers[k] = Object.assign({}, q.layers[k], { gain: q.layers[k].gain * (mix[k] === undefined ? 1 : mix[k]) }); d.setMixer({ master: 1, layers }); return d; };
+  const D = wet ? [engine(P.mix), engine(P.wood)] : [engine(P.mix)];
+  const wave = wanderer(rnd, secs), pops = q.burble ? burbler(rnd, secs) : [], own = rough((q.seed || 1) * 7 + 3), hear = wet ? below(q.cfg, sr, own, secs) : ears(q.place, sr, own, secs), load = clamp(q.load || 0, 0, 1), afloat = wet || load > 0.01;
+  const B = 512, L = new Float32Array(B), R = new Float32Array(B), L2 = new Float32Array(B), R2 = new Float32Array(B), warm = Math.ceil(2.5 * sr / B) * B, fade = Math.round(FADE * sr), reach = Math.round(sr * Math.min(0.45, 0.02 + 240 / Math.max(500, q.rpm))), base = Math.round(secs * sr), most = base + reach, total = warm + most + fade;
+  const pcm = new Int16Array(most * 2), hl = new Float32Array(fade), hr = new Float32Array(fade), tl = new Float32Array(reach + fade + 1), tr = new Float32Array(reach + fade + 1); let gain = 0, next = 0, peak = 0, sq = 0, n2 = 0;
+  const put = (j, l, r) => { pcm[2 * j] = Math.round(soft(l) * 32767); pcm[2 * j + 1] = Math.round(soft(r) * 32767); };
+  for (let o = 0; o < total; o += B) {
+    const t = (o - warm) / sr; let dip = 0;
+    while (next < pops.length && pops[next].t < t) next++; // t runs from before the start, so none is missed
+    for (let k = Math.max(0, next - 1); k < pops.length && pops[k].t < t + 0.1; k++) { const p = pops[k], s = t - p.t; if (s > -0.1 && s < 0.9) dip = Math.max(dip, p.a * Math.sin(Math.PI * clamp((s + 0.1), 0, 1))); if (!p.done && p.t < t + B / sr) { p.done = true; if (!diesel) for (let j = 0, at = 0.02; j < p.n; j++, at += 0.05 + 0.16 * rnd()) { const amp = p.a * (0.5 + 0.5 * rnd()) * (q.cfg.rotary ? 0.2 : 0.5) /* a rotary's pipe makes four times as much of the same pop */; for (const d of D) d._queuePop(Math.floor(at * sr), amp); } } }
+    const rpm = Math.max(300, q.rpm * (1 + (q.wander ? 0.022 * wave(t) : 0) - (diesel ? 0.06 : 0.03) * dip)), thr = clamp(0.08 + 0.92 * load, 0, 1), boost = q.boosted ? clamp((rpm * (0.35 + 0.65 * thr) - q.spool * 0.55) / (q.spool * 0.6), 0, 1) * thr : 0; // how much the turbo gives: the garage's own sum
+    const tel = { rpm, throttle: thr, boost, load, torque: load * (q.torque || 0), speed: load * 7, immersion: wet ? 0.8 : afloat ? 0.92 : 0, wetLen: afloat ? 3 : 0, launched: afloat, dmg: 0, slow: 1 };
+    for (const d of D) d.setTelemetry(tel); D[0].process(L, R, B); if (wet) D[1].process(L2, R2, B); hear(L, R, B, t, L2, R2, rpm, red, load);
+    if (o < warm) { if (o > warm * 0.4) for (let k = 0; k < B; k++) { const m = Math.max(Math.abs(L[k]), Math.abs(R[k])); peak = Math.max(peak, m); sq += L[k] * L[k] + R[k] * R[k]; n2 += 2; } continue; }
+    if (!gain) gain = Math.min(0.62 / Math.max(1e-4, peak), 0.16 / Math.max(1e-5, Math.sqrt(sq / n2)));
+    for (let k = 0; k < B; k++) { const j = o - warm + k, l = L[k] * gain, r = R[k] * gain; if (j < most) put(j, l, r); if (j < fade) { hl[j] = l; hr[j] = r; } const e = j - base; if (e >= 0 && e < tl.length) { tl[e] = l; tr[e] = r; } }
+    if (!(o / B & 255)) progress(Math.max(0, (o - warm) / total));
+  }
+  // the cut: where the end lies best on the start. First by the thousandth of a second, then by the sample
+  const like = (at, step) => { let ab = 0, aa = 1e-9, bb = 1e-9; for (let k = 0; k < fade; k += step) { const a = hl[k] + hr[k], b = tl[at + k] + tr[at + k]; ab += a * b; aa += a * a; bb += b * b; } return ab / Math.sqrt(aa * bb); };
+  let best = 0, top = -2; for (let at = 0; at <= reach; at += 6) { const c = like(at, 5); if (c > top) { top = c; best = at; } } const mid = best; for (let at = Math.max(0, mid - 6); at <= Math.min(reach, mid + 6); at++) { const c = like(at, 1); if (c > top) { top = c; best = at; } }
+  const c = clamp(top, 0, 1); for (let k = 0; k < fade; k++) { const a = (k + 0.5) / fade, b = 1 - a, g = 1 / Math.sqrt(a * a + b * b + 2 * a * b * c); put(k, (hl[k] * a + tl[best + k] * b) * g, (hr[k] * a + tr[best + k] * b) * g); }
+  progress(1); return { pcm, frames: base + best, join: +top.toFixed(3), rate: sr };
+}
+
+/** The start of a WAV file. It says where the loop is, for the programs that ask. */
+export function wavHead(frames, sr) {
+  const data = frames * 4, v = new DataView(new ArrayBuffer(112)), s = (o, t) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, t.charCodeAt(i)); }, u = (o, x) => v.setUint32(o, x, true), h = (o, x) => v.setUint16(o, x, true);
+  s(0, 'RIFF'); u(4, 104 + data); s(8, 'WAVE'); s(12, 'fmt '); u(16, 16); h(20, 1); h(22, 2); u(24, sr); u(28, sr * 4); h(32, 4); h(34, 16);
+  s(36, 'smpl'); u(40, 60); u(52, Math.round(1e9 / sr)); u(56, 60); u(72, 1); u(92, frames - 1); s(104, 'data'); u(108, data); // one loop, forwards, from the first sample to the last, for ever
+  return v.buffer;
+}

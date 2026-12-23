@@ -1,0 +1,95 @@
+[
+ {
+  "id": "wikidata",
+  "name": "Wikidata",
+  "url": "https://www.wikidata.org/",
+  "licence": "CC0 1.0",
+  "commercialUse": true,
+  "attribution": "Species names and identifiers from Wikidata (CC0).",
+  "permissionVerified": false,
+  "notes": "Fetched through the public SPARQL endpoint by tools/wikidata.mjs. Used for: taxon name match (P225), item id, English and Thai labels, conservation status (P141), family (via P171). The P141 value is Wikidata's own CC0 statement of the status; it was not taken from the IUCN site or API. Wikidata's family placement can lag current taxonomy.",
+  "checked": "21 Dec 2026: Wikidata:Copyright read (page revision 1523614187). It says all structured data in the main, Property, Lexeme and EntitySchema namespaces is under CC0. The page adds that additional terms may apply (Wikimedia Terms of Use): NOT read. 21 Dec 2026, reported by the author after an outside review of the Wikimedia Terms of Use: structured data is CC0 and commercially reusable; images and prose are separate (none is used). tools/wikidata.mjs now needs CATALOGUE_CONTACT for its User-Agent, as Wikimedia's policy asks."
+ },
+ {
+  "id": "gbif-cc0",
+  "name": "GBIF occurrence records, CC0 1.0 datasets only",
+  "url": "https://www.gbif.org/",
+  "licence": "CC0 1.0",
+  "commercialUse": true,
+  "attribution": "Occurrence data from GBIF.org (CC0 datasets).",
+  "permissionVerified": false,
+  "notes": "Fetched through api.gbif.org by tools/gbif-checklist.mjs with license=CC0_1_0. Only species-level counts are kept (candidates.json). GBIF asks for a citation even for CC0 data; a download DOI listing the datasets should be made before release. Species names and classification come from the GBIF Backbone Taxonomy (CC BY 4.0).",
+  "checked": "21 Dec 2026: the datasets behind the catalogue were listed from the GBIF API (gbif-datasets.json, 47 datasets whose own licence is CC0) and each is cited in credits.html. GBIF's own terms pages (gbif.org/terms/data-user, gbif.org/citation-guidelines) could NOT be read by the tools (the site's bot check refused them): a person must read them. Open question from those pages: whether GBIF wants a 'derived dataset' DOI registered for data taken through the API. 21 Dec 2026, reported by the author after an outside review of GBIF's data user agreement: a derived-dataset DOI is recommended for data taken through the search API, not found to be mandatory; publishers must be acknowledged and their licences kept. A draft registration is in gbif-derived-dataset.draft.json; nothing has been sent."
+ },
+ {
+  "id": "gbif-ccby",
+  "name": "GBIF occurrence records, CC BY 4.0 datasets only",
+  "url": "https://www.gbif.org/",
+  "licence": "CC BY 4.0",
+  "commercialUse": true,
+  "attribution": "Occurrence data from GBIF.org (CC BY 4.0 datasets); GBIF Backbone Taxonomy, GBIF Secretariat. The individual datasets must be credited by name before release.",
+  "permissionVerified": false,
+  "notes": "Fetched with license=CC_BY_4_0. CC BY needs each contributing dataset credited; the list of datasets has NOT been compiled yet. CC BY-NC records were never requested.",
+  "checked": "21 Dec 2026: 45 datasets whose own licence is CC BY 4.0, each credited by its GBIF citation in credits.html, with the licence link and a statement of what was changed (counts only). The CC BY 4.0 deed was read: credit, licence link, indication of changes; commercial use allowed. iNaturalist Research-grade Observations (CC BY-NC as a whole) is left out altogether, ruled 21 Dec 2026: none of its records is counted, and tools/gbif-checklist.mjs takes them out on every rebuild. Nine fish whose only open Thai records were iNaturalist's stay on the list as compiled-unverified (candidates.json, field kept); 17 fish lost their only basin evidence and take the family default; list-frozen.json holds the 840 in place. GBIF Backbone Taxonomy confirmed CC BY 4.0, doi:10.15468/39omei, from the API. GBIF's terms pages NOT read (see gbif-cc0). 21 Dec 2026 audit: all 92 datasets appear in credits.html and CREDITS.md with GBIF's citation and DOI; every dataset's own licence is CC0 1.0 (47) or CC BY 4.0 (45); none is non-commercial."
+ },
+ {
+  "id": "col",
+  "name": "Catalogue of Life",
+  "url": "https://www.catalogueoflife.org/",
+  "licence": "CC BY 4.0",
+  "commercialUse": true,
+  "attribution": "Catalogue of Life (CC BY 4.0).",
+  "permissionVerified": false,
+  "notes": "Allowed source, listed for later name checks. Nothing has been fetched from it yet, so no field carries this id."
+ },
+ {
+  "id": "family-default",
+  "name": "Inferred from the family",
+  "url": "",
+  "licence": "own work",
+  "commercialUse": true,
+  "attribution": "",
+  "permissionVerified": false,
+  "notes": "Not data about the species: a default for its family or genus, to be replaced."
+ },
+ {
+  "id": "compiled-unverified",
+  "name": "Own compilation from general knowledge",
+  "url": "",
+  "licence": "own work",
+  "commercialUse": "unknown",
+  "attribution": "",
+  "permissionVerified": false,
+  "notes": "Values written from general knowledge without a fetched open source. Every such value must be checked against an open, commercially usable source (or our own measurement) before release. Also covers game-design fields (beh, shape, licence, methods, protected, tier-like choices), which are our own decisions."
+ },
+ {
+  "id": "fishbase",
+  "name": "FishBase",
+  "url": "https://www.fishbase.org/",
+  "licence": "CC BY-NC 3.0",
+  "commercialUse": false,
+  "attribution": "",
+  "permissionVerified": false,
+  "notes": "reference only, never copied"
+ },
+ {
+  "id": "iucn",
+  "name": "IUCN Red List of Threatened Species",
+  "url": "https://www.iucnredlist.org/",
+  "licence": "IUCN Red List Terms and Conditions of Use (non-commercial)",
+  "commercialUse": false,
+  "attribution": "",
+  "permissionVerified": false,
+  "notes": "reference only, never copied"
+ },
+ {
+  "id": "thai-law-secondhand",
+  "name": "Thai protected-species lists, read second-hand",
+  "url": "catalogue/law.json",
+  "licence": "Facts about the law; not a copied dataset",
+  "commercialUse": true,
+  "attribution": "None required; each claim's source is in catalogue/law.json.",
+  "permissionVerified": false,
+  "notes": "Which species are named as protected wild animals or otherwise barred from capture, as reported by secondary sources (listed with URLs in law.json and summarised in LAW.md). The Royal Gazette originals were not read. Not legal advice. A person must check this against the originals before release."
+ }
+]

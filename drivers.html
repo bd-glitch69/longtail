@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LONG/TAIL: the drivers' register</title>
+<link rel="stylesheet" href="mockups/mockups.css">
+<style>
+  body { overflow: auto; }
+  .reg { max-width: 1280px; margin: 0 auto; padding: 10px 12px 40px; }
+  .reg-top { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .reg-top h1 { font-size: 15px; margin: 0 10px 0 0; letter-spacing: 1px; }
+  .reg-top input { width: 9em; }
+  .reg-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+  @media (max-width: 860px) { .reg-grid { grid-template-columns: 1fr; } }
+  .reg table { width: 100%; }
+  .reg tr.row { cursor: pointer; }
+  .reg tr.row:hover td { background: #ffffff0c; }
+  .reg tr.sel td { background: #ff2e9322; }
+  .bar { display: inline-block; width: 90px; height: 7px; background: #ffffff14; vertical-align: middle; margin-right: 6px; }
+  .bar i { display: block; height: 100%; background: var(--cy, #19e3ff); }
+  .grp { margin-top: 8px; } .grp h4 { margin: 0 0 3px; font-size: 10.5px; letter-spacing: 1px; color: var(--yel, #ffe14a); }
+  .kv { display: grid; grid-template-columns: 9.5em 1fr; gap: 2px 8px; font-size: 11.5px; }
+  .kv span:nth-child(odd) { color: var(--mut, #9aa0b8); }
+  .lnk { color: var(--cy, #19e3ff); cursor: pointer; text-decoration: underline; }
+  .news div { padding: 3px 0; border-bottom: 1px solid #ffffff10; font-size: 11.5px; }
+  .scroll { max-height: 70vh; overflow: auto; }
+</style>
+<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="LONG/TAIL"><meta name="apple-mobile-web-app-status-bar-style" content="black"><script defer src="./offline.js"></script></head>
+<body>
+<div class="reg">
+  <div class="reg-top">
+    <h1>LONG / TAIL · THE DRIVERS' REGISTER</h1>
+    <label class="mut" style="font-size:10.5px">SEED <input type="text" id="seed" inputmode="numeric"></label>
+    <button class="sm ghost" id="bNew">NEW RIVER</button>
+    <button class="sm ghost" id="bMode"></button>
+    <button class="sm pk" id="b1">+1 SEASON</button>
+    <button class="sm alt" id="b10">+10 SEASONS</button>
+    <button class="sm alt" id="b100">+100</button>
+    <a class="sm ghost" href="play.html" style="margin-left:auto;text-decoration:none"><button class="sm ghost">BACK TO THE GAME</button></a>
+  </div>
+  <div class="panel" style="padding:6px 9px;margin-bottom:8px"><span id="census"></span><div class="mut sec-txt" style="margin-top:3px"><span id="blurb"></span></div></div>
+  <div class="seg" id="tabs" style="margin-bottom:8px"></div>
+  <div id="body"></div>
+</div>
+<script type="module">
+import * as D from './src/drivers.js';
+import * as N from './src/names.js';
+import { RNG, hash32 } from './src/rng.js';
+
+// Two books. ?river=career shows the river your career is on, read from the save and never written here: its results are the
+// races that were really run (src/river.js). Without it, this is the sandbox: a river on its own that you can run for centuries.
+const CAREER = new URLSearchParams(location.search).get('river') === 'career';
+function careerRiver() { try { const s = JSON.parse(localStorage.getItem('longtail.save.v2') || 'null'), r = s && s.career && s.career.river; return r ? { w: D.loadWorld(r), day: s.career.day, boat: s.career.name } : null; } catch (e) { return null; } }
+let mode = 'sandbox', mine = null;
+
+const KEY = 'longtail.drivers.v1', $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const baht = (n) => Math.round(n).toLocaleString() + ' ฿', pct = (v) => Math.round(v * 100);
+let w = null, tab = 'drivers', filt = 'racing', sel = null, find = '', sortBy = 'wins', lastTable = null, nm = 0;
+
+function load() {
+  const cr = CAREER ? careerRiver() : null;
+  if (cr) { w = cr.w; mode = 'career'; mine = cr; }
+  for (const id of ['seed', 'bNew', 'b1', 'b10', 'b100']) { const el = $(id); (id === 'seed' ? el.parentElement : el).style.display = mode === 'career' ? 'none' : ''; }
+  $('bMode').textContent = mode === 'career' ? 'THE SANDBOX RIVER' : 'YOUR CAREER\'S RIVER'; $('bMode').onclick = () => { location.href = mode === 'career' ? 'drivers.html' : 'drivers.html?river=career'; };
+  $('blurb').textContent = mode === 'career' ? 'This is the river your career is on. The fifteen championship crews and whoever drives your boat have only what was really raced: starts, wins, wrecks, titles and money are read from the championship. Everybody else is the back-river, kept on a seeded ledger with invented rates, and it is where new drivers come from. People age by the calendar; contracts go by the season.' : (CAREER ? 'No career with a river was found in the save on this device, so this is the sandbox. ' : '') + 'The sandbox: a river on its own. A season here is a ledger, not the race simulation: eight meetings settled by seeded draws from each driver\'s talent, boat and habits. The rates are invented. Nothing here touches your career.';
+  if (mode === 'career') return;
+  try { w = D.loadWorld(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (e) { w = null; } if (!w) w = D.newWorld(7340); $('seed').value = w.seed; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(w)); } catch (e) { /* the register still works without being kept */ } }
+function step(n) { for (let i = 0; i < n; i++) lastTable = D.stepSeason(w); save(); draw(); }
+
+const bar = (v) => `<span class="bar"><i style="width:${pct(v)}%"></i></span>${pct(v)}`;
+const who = (id) => { const d = w.drivers.find((x) => x.id === id); return d ? `<span class="lnk" data-go="${id}">${esc(d.shown)}</span>` : esc(D.nameOf(w, id)); };
+const where = (d) => { const t = D.teamOf(w, d); if (mine && w.mine === d.id && d.status === 'racing') return `drives your boat, "${esc(mine.boat)}"`; if (d.status === 'racing' && !t && !d.boat) return d.hire || d.freeHand ? 'for hire at the workshop' : 'between boats'; return d.status === 'racing' ? (t ? `${esc(t.name)} · "${esc(t.boat)}"` : `own boat · "${esc(d.boat)}"`) : d.status === 'mechanic' ? `mechanic, ${t ? esc(t.name) : ''}` : esc(d.fate); };
+const words = (v, a) => a[Math.min(a.length - 1, Math.floor(v * a.length))];
+
+function card(d) {
+  const age = D.ageOf(w, d), t = D.teamOf(w, d), h = d.hist, he = d.sex === 'f' ? 'She' : 'He';
+  return `<div class="panel"><h3>${esc(d.shown)} <small>${esc(d.status.toUpperCase())}</small></h3>
+    ${mode === 'career' ? `<div class="mut sec-txt">${d.founder ? '<b class="good">FOUNDING GENERATION</b> · kept on the books for good. ' : d.keep ? 'Kept on the books for good. ' : ''}${d.real ? 'Everything since the book opened is from races that were really run.' : 'Back-river: this record is the ledger\'s, outside the championship.'}${!d.founder && d.from < 1 ? ' What came before the book is hearsay.' : ''}${d.past ? ' ' + esc(d.past) : ''}</div>` : ''}
+    <div class="grp"><h4>IDENTITY</h4><div class="kv"><span>Name</span><span>${esc(d.given)} ${esc(d.family)}</span><span>Nickname</span><span>${esc(d.nick)}${d.was.length ? ` <span class="mut">(once ${d.was.map(esc).join(', ')})</span>` : ''}</span><span>Hometown</span><span>${esc(d.home)}</span><span>Age</span><span>${age} · ${d.mass} kg</span><span>Now</span><span>${where(d)}</span></div></div>
+    <div class="grp"><h4>TALENT</h4><div class="kv"><span>Reaction time</span><span><b>${d.talent.rt.toFixed(3)} s</b> off the lights, typically</span><span>Consistency</span><span>${bar(d.talent.cons)}</span><span>Mechanical sympathy</span><span>${bar(d.talent.symp)}</span><span>Nerve</span><span>${bar(d.talent.nerve)}</span><span>Overall</span><span>${bar(D.skillOf(d))}</span></div></div>
+    <div class="grp"><h4>PERSONALITY</h4><div class="kv"><span>Recklessness</span><span>${bar(d.pers.reck)} <span class="mut">${words(d.pers.reck, ['lifts for ducks', 'careful', 'brisk', 'lifts for nothing', 'has never lifted'])}</span></span><span>Ambition</span><span>${bar(d.pers.amb)}</span><span>Loyalty</span><span>${bar(d.pers.loyal)}</span><span>Temperament</span><span>${esc(d.pers.temper)}</span></div></div>
+    <div class="grp"><h4>ENGINEERING</h4><div>${esc(D.PREFS[D.engOf(d)].name)}. <span class="mut">"${esc(D.PREFS[D.engOf(d)].say)}"</span>${t ? ` <span class="${t.pref === d.eng ? 'good' : 'ora'}">${t.pref === d.eng ? 'The shop agrees.' : 'The shop builds ' + D.PREFS[t.pref].name.toLowerCase() + ' boats. It rankles.'}</span>` : ''}</div></div>
+    <div class="grp"><h4>ECONOMICS</h4><div class="kv"><span>Capital</span><span>${baht(d.econ.money)}</span><span>Wage expected</span><span>${baht(d.econ.wage)} a race day</span><span>Risk tolerance</span><span>${bar(d.econ.risk)}</span></div></div>
+    <div class="grp"><h4>HISTORY</h4><div class="kv"><span>Seasons</span><span>${h.seasons} (${h.starts} starts)</span><span>Wins</span><span><b>${h.wins}</b>${h.titles ? ` · ${h.titles} title${h.titles > 1 ? 's' : ''}` : ''}${h.best ? ` · best season: ${h.best}${['th', 'st', 'nd', 'rd'][h.best % 10 < 4 && (h.best < 11 || h.best > 13) ? h.best % 10 : 0]}` : ''}</span><span>Wrecks</span><span>${h.wrecks}</span>
+      ${h.ladder ? `<span>Ladder races</span><span>${h.ladder.starts} against you or on the undercard, won ${h.ladder.wins} <span class="mut">(really raced, kept apart from the championship)</span></span>` : ''}<span>Rivals</span><span>${h.rivals.length ? h.rivals.map(who).join(', ') : 'none yet'}</span><span>Employers</span><span>${h.employers.length ? h.employers.map((e) => `${esc(e.team)} <span class="mut">(S${e.from}${e.to === null ? ' on' : e.to !== e.from ? '–' + e.to : ''}${e.shut ? ', since closed' : ''}${e.cid ? `: ${e.starts} starts, ${e.wins} wins${e.titles ? ', ' + e.titles + ' title' + (e.titles > 1 ? 's' : '') : ''}, as raced` : ''})</span>`).join('<br>') : 'never drew a wage'}</span>${d.heir ? `<span>The boat</span><span>left by ${esc(d.heir)}</span>` : ''}</div>
+      ${h.notes.length ? `<div class="mut sec-txt" style="margin-top:5px">${h.notes.map(esc).join('<br>')}</div>` : ''}</div></div>`;
+}
+
+function draw() {
+  const c = D.census(w);
+  $('census').innerHTML = `<b>Season ${c.season}</b> · day ${c.day} (year ${Math.floor((c.day - 1) / D.YEAR) + 1}) · ${c.racing} racing (${c.owners} on their own boats, ${c.hired} hired) · ${c.mechanic} mechanics · ${c.retired} retired · ${c.broke} broke · ${c.teams} shops · ${c.forgotten} long forgotten`;
+  if (mode === 'career' && w.loose) { const L = Object.entries(w.loose).filter(([, o]) => o.starts > 0).map(([k, o]) => k === 'you' ? `<b>${o.starts}</b> races by your boat from before the book was opened (${o.wins} won${o.titles ? ', ' + o.titles + ' title' + (o.titles > 1 ? 's' : '') : ''}): nobody wrote down who drove` : `<b>${o.starts}</b> ladder races by "${esc((w.teams.find((t) => t.id === k) || {}).boat || k)}" after its founder left it (${o.wins} won)`); if (L.length) $('census').innerHTML += `<div class="sec-txt" style="margin-top:3px"><span class="ora">NOT ATTRIBUTED</span> · ${L.join(' · ')}. These stay with the boat and are on no driver's record.</div>`; }
+  $('tabs').innerHTML = [['drivers', 'DRIVERS'], ['shops', 'SHOPS'], ['news', 'THE NEWS'], ['champs', 'CHAMPIONS'], ['names', 'NAME MACHINE']].map(([k, l]) => `<button class="seg-btn ${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
+  let h = '';
+  if (tab === 'drivers') {
+    const place = new Map((lastTable || []).map((r) => [r.id, r])), q = find.trim().toLowerCase();
+    let list = w.drivers.filter((d) => (filt === 'all' || d.status === filt) && (!q || `${d.shown} ${d.given} ${d.family} ${d.home} ${d.boat || ''}`.toLowerCase().includes(q)));
+    const key = { wins: (d) => -d.hist.wins, age: (d) => -D.ageOf(w, d), skill: (d) => -D.skillOf(d), wrecks: (d) => -d.hist.wrecks, money: (d) => -d.econ.money, name: (d) => d.nick, table: (d) => (place.get(d.id) || { place: 999 }).place }[sortBy];
+    list = list.slice().sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    if (!sel || !list.some((d) => d.id === sel)) sel = list[0] ? list[0].id : null;
+    const d = w.drivers.find((x) => x.id === sel);
+    h = `<div class="reg-grid"><div class="panel"><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+        ${[['racing', 'RACING'], ['mechanic', 'MECHANICS'], ['retired', 'RETIRED'], ['broke', 'BROKE'], ['all', 'EVERYONE']].map(([k, l]) => `<button class="sm ${filt === k ? 'pk on' : 'ghost'}" data-filt="${k}">${l}</button>`).join('')}
+        <input type="text" id="find" placeholder="find a name, town or boat" value="${esc(find)}" style="flex:1;min-width:8em">
+        <select id="sort">${[['wins', 'most wins'], ['table', 'last season\'s table'], ['skill', 'best'], ['age', 'oldest'], ['wrecks', 'most wrecks'], ['money', 'richest'], ['name', 'by nickname']].map(([k, l]) => `<option value="${k}" ${sortBy === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="scroll"><table class="tbl"><tr><th>Driver</th><th>Age</th><th>Where</th><th>W</th><th>Wr</th><th title="Last season: place, points">Last</th></tr>
+      ${list.map((x) => { const p = place.get(x.id); return `<tr class="row ${x.id === sel ? 'sel' : ''}" data-go="${x.id}"><td><b>${esc(x.shown)}</b><br><span class="mut">${esc(x.home)}</span></td><td>${D.ageOf(w, x)}</td><td>${where(x)}<br><span class="mut">${esc(D.PREFS[D.engOf(x)].name)}</span></td><td>${x.hist.wins}</td><td>${x.hist.wrecks}</td><td>${p ? `${p.place} · ${p.pts}` : '–'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="mut">Nobody.</td></tr>'}</table></div></div>
+      <div>${d ? card(d) : '<div class="panel mut">Pick somebody.</div>'}</div></div>`;
+  } else if (tab === 'shops') {
+    h = `<div class="panel"><table class="tbl"><tr><th>Shop</th><th>Boat</th><th>Builds</th><th>Money</th><th>Patience</th><th>Drivers</th><th>Mechanics</th><th>Titles</th></tr>${w.teams.slice().sort((a, b) => (a.folded ? 1 : 0) - (b.folded ? 1 : 0) || b.budget - a.budget).slice(0, 40).map((t) => `<tr${t.folded ? ' class="mut"' : ''}><td><b>${esc(t.name)}</b><br><span class="mut">since S${t.founded}${t.folded ? ', sold up S' + t.folded : ''}</span></td><td>"${esc(t.boat)}"</td><td>${esc(D.PREFS[t.pref].name)}</td><td>${t.folded ? '–' : bar(t.budget)}</td><td>${t.folded ? '–' : bar(t.patience)}</td>
+      <td>${w.drivers.filter((d) => d.status === 'racing' && d.team === t.id).map((d) => who(d.id)).join(', ') || (t.folded ? '–' : `<span class="ora">${t.seats} empty</span>`)}</td><td>${t.mech.map(who).join(', ') || '–'}</td><td>${t.titles || ''}</td></tr>`).join('')}</table></div>`;
+  } else if (tab === 'news') {
+    h = `<div class="panel news scroll">${w.news.slice().reverse().map((n) => `<div><span class="mut">S${n.s}</span> ${esc(n.t)}</div>`).join('')}</div>`;
+  } else if (tab === 'champs') {
+    h = `<div class="panel"><table class="tbl"><tr><th>Season</th><th>Champion</th><th>Boat</th><th>Points</th></tr>${w.champs.slice().reverse().map((ch) => `<tr><td>${ch.s}</td><td><b>${who(ch.id) === esc(D.nameOf(w, ch.id)) ? esc(ch.name) : who(ch.id)}</b></td><td>"${esc(ch.boat || '')}"</td><td>${ch.pts}</td></tr>`).join('') || '<tr><td colspan="4" class="mut">No season has been run yet.</td></tr>'}</table></div>`;
+  } else {
+    const sz = N.sizes(), u = new Set(), base = hash32(w.seed, 'machine', nm), r = new RNG(base);
+    const ppl = Array.from({ length: 10 }, (_, i) => { const age = r.int(15, 70); return { age, ...N.person(base, 'p' + i, age, u) }; });
+    h = `<div class="reg-grid"><div class="panel"><h3>PEOPLE <small>the generator on its own; nothing here joins the river</small></h3><table class="tbl"><tr><th>The river calls them</th><th>Age</th><th>On paper</th><th>From</th></tr>${ppl.map((p) => `<tr><td><b>${esc(p.shown)}</b></td><td>${p.age}</td><td>${esc(p.full)}</td><td>${esc(p.home)}</td></tr>`).join('')}</table>
+        <button class="sm pk" id="again" style="margin-top:6px">ANOTHER TEN</button></div>
+      <div class="panel"><h3>BOATS</h3><table class="tbl"><tr><th>Raced</th><th>Inherited</th><th>A shop's</th></tr>${ppl.map((p, i) => `<tr><td>${esc(N.boatName(base, 'r' + i, u, 'race', p.shown))}</td><td>${esc(N.boatName(base, 'i' + i, u, 'inherit'))}</td><td>${esc(N.shopName(base, 's' + i, u))}</td></tr>`).join('')}</table>
+        <div class="mut sec-txt" style="margin-top:6px">Counted from the lists: ${sz.formal.toLocaleString()} formal names, ${sz.river.toLocaleString()} river names from ${sz.nicknames} nicknames, ${(sz.raceBoats + sz.ownerBoats).toLocaleString()} racing boats, ${sz.inheritedBoats.toLocaleString()} inherited boats. A river hands each one out once; this river has used ${w.used.length.toLocaleString()} so far.</div></div></div>`;
+  }
+  $('body').innerHTML = h;
+}
+
+document.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-go]'), t = e.target.closest('[data-tab]'), f = e.target.closest('[data-filt]');
+  if (g) { const d = w.drivers.find((x) => x.id === g.dataset.go); if (d) { sel = d.id; if (tab !== 'drivers') tab = 'drivers'; if (filt !== 'all' && d.status !== filt) filt = d.status; draw(); } }
+  else if (t) { tab = t.dataset.tab; draw(); } else if (f) { filt = f.dataset.filt; sel = null; draw(); }
+  else if (e.target.id === 'again') { nm++; draw(); }
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'find') { find = e.target.value; draw(); const el = $('find'); el.focus(); el.setSelectionRange(find.length, find.length); } });
+document.addEventListener('change', (e) => { if (e.target.id === 'sort') { sortBy = e.target.value; draw(); } });
+$('b1').onclick = () => step(1); $('b10').onclick = () => step(10); $('b100').onclick = () => step(100);
+$('bNew').onclick = () => { const s = parseInt($('seed').value, 10); if (w.season > 0 && !confirm('Start a new river? The one you have, with all its seasons, is thrown away.')) return; w = D.newWorld(Number.isFinite(s) ? s : 7340); $('seed').value = w.seed; lastTable = null; sel = null; save(); draw(); };
+load(); draw();
+</script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>LONG/TAIL</title>
+<link rel="stylesheet" href="mockups.css">
+<script>
+/* A phone gets the phone's shell (mockups/phone/). Everything else gets this page as it stands. */
+window.ltPhone = () => ['(max-width: 699px)', '(max-height: 460px) and (pointer: coarse)', '(max-width: 859px) and (max-height: 460px)'].some((q) => matchMedia(q).matches);
+if (window.ltPhone()) { document.documentElement.classList.add('phone'); document.write('<meta name="theme-color" content="#0a0c14"><link rel="stylesheet" href="phone/phone.css">'); }
+</script>
+<link rel="manifest" href="../manifest.webmanifest"><link rel="apple-touch-icon" href="../icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="LONG/TAIL"><meta name="apple-mobile-web-app-status-bar-style" content="black"><script defer src="../offline.js"></script></head>
+<body>
+<div id="app" class="app-shell">
+  <!-- Persistent Top Utility Bar -->
+  <header id="topBar" class="topbar">
+    <button class="brand-btn" id="btnHome" title="The Pier"><img src="art/logo-white.png" width="355" height="132" alt="LONG/TAIL"></button>
+    <div class="top-meta">
+      <span class="meta-pill day-pill" id="hdrDate"></span>
+      <button class="meta-pill evt-pill" id="hdrNext" title="Jump to upcoming event"></button>
+    </div>
+    <div class="top-right">
+      <span class="meta-pill money-pill" id="hdrMoney"></span>
+      <button class="util-btn" id="btnOnline" title="Race other people's boats">ONLINE</button>
+      <button class="util-btn" id="btnFreebuild" title="Open Free-Build Sandbox">FREEBUILD</button>
+      <button class="util-btn" id="btnRadio" title="The radio" aria-label="The radio">♪</button>
+      <button class="util-btn" id="btnMenu" title="Main menu">MENU</button>
+      <button class="util-btn" id="btnSettings" title="Settings & Diagnostics">⚙</button>
+    </div>
+  </header>
+
+  <!-- Primary 6-Tab Navigation (Left Rail on Desktop/Landscape, Bottom Bar on Phone Portrait) -->
+  <nav id="mainNav" class="main-nav" aria-label="Primary navigation">
+    <button data-nav="pier" class="nav-btn on"><span class="nav-ic">⌂</span><span class="nav-tx">PIER</span></button>
+    <button data-nav="race" class="nav-btn"><span class="nav-ic">»</span><span class="nav-tx">RACE</span></button>
+    <button data-nav="workshop" class="nav-btn" aria-label="Workshop"><span class="nav-ic">⚒</span><span class="nav-tx nav-ws-full">WORKSHOP</span><span class="nav-tx nav-ws-sm">TUNE</span></button>
+    <button data-nav="shops" class="nav-btn"><span class="nav-ic">✉</span><span class="nav-tx">SHOPS<span id="navMail" style="color:var(--yel)"></span></span></button>
+    <button data-nav="fishing" class="nav-btn"><span class="nav-ic">~</span><span class="nav-tx">FISH</span></button>
+    <button data-nav="journal" class="nav-btn"><span class="nav-ic">▤</span><span class="nav-tx">LOG</span></button>
+  </nav>
+
+  <!-- Main View Host -->
+  <main id="viewHost" class="view-host">
+    <section id="vPier" class="view on"></section>
+    <section id="vRace" class="view"></section>
+    <section id="vWorkshop" class="view"></section>
+    <section id="vShops" class="view"></section>
+    <section id="vFishing" class="view"></section>
+    <section id="vJournal" class="view"></section>
+    <section id="vOnline" class="view"></section>
+    <section id="vGarage" class="view"></section>
+  </main>
+
+  <!-- Fullscreen Overlay Views (Active Race / Post-Race / Active Fishing) -->
+  <section id="vRaceLive" class="fullscreen-view"></section>
+  <section id="vFishLive" class="fullscreen-view"></section>
+
+  <!-- Shared Modal / Drawer Host -->
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div id="modalBox" class="modal-box" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- Transient Toast -->
+  <div id="toast" class="toast"></div>
+</div>
+<script>
+if (document.documentElement.classList.contains('phone')) document.body.innerHTML = '<div id="app"><header id="top"></header><main id="page"></main><div id="acts"></div><nav id="nav" aria-label="Main"></nav><div id="full"></div><div id="sheets"></div><div id="say" role="status"></div></div><div id="modalBackdrop" hidden></div>';
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
