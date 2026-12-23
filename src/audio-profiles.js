@@ -482,7 +482,6 @@ export const SYNTH_PARAM_SCHEMA = [
   { key: 'intakeQ',          group: 'Intake',     label: 'Plenum Q',              min: 0.8,  max: 8.0,   step: 0.1,   unit: '' },
   { key: 'intakeHonk',       group: 'Intake',     label: 'Intake honk gain',      min: 0,    max: 1.5,   step: 0.02,  unit: '' },
   // Forced Induction
-  { key: 'whineLo',          group: 'Induction',  label: 'Whine base freq',       min: 200,  max: 5000,  step: 20,    unit: 'Hz' },
   { key: 'whineHi',          group: 'Induction',  label: 'Whine peak freq',       min: 1000, max: 15000, step: 50,    unit: 'Hz' },
   { key: 'whineGain',        group: 'Induction',  label: 'Whine level',           min: 0,    max: 1.5,   step: 0.02,  unit: '' },
   { key: 'whineHarm',        group: 'Induction',  label: 'Whine 2nd harmonic',    min: 0,    max: 1.0,   step: 0.02,  unit: '' },

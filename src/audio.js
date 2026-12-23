@@ -56,7 +56,7 @@ export function createAudio() {
   let voices = [];         // [boat0, boat1]
   let previewVoice = null; // dedicated dyno / test bench voice
   let previewActive = false;
-  let simulated = false;   // setSimulated
+  let simulated = false, both = false;   // setSimulated
   let key = null, ending = 0, waiting = 0; // the preview engine's key: null, no key and she is simply running; 0 off; 1 on. ending, waiting: timers
   let ambient = null;
 
@@ -389,12 +389,12 @@ export function createAudio() {
     if (!force && sig === v.lastSpecSig) return;
     v.lastSpecSig = sig;
     let cfg = resolveAcousticConfig(spec, overrides);
-    if (simulated && (v === previewVoice || v === voices[0])) { try { cfg = withGas(cfg, spec.mods); } catch (e) { console.warn('no simulated engine for this one', e); } } // your own boat only: it costs about twice as much to work out
+    if (simulated && (both || v === previewVoice || v === voices[0])) { try { cfg = withGas(cfg, spec.mods); } catch (e) { console.warn('no simulated engine for this one', e); } } // your own boat, and the one beside it where the machine has time for both: it costs about twice as much to work out
     postConfig(v, cfg);
   }
 
   /** The engine worked out as gas going through pipes (src/gasengine.js), and not drawn from its firing. */
-  function setSimulated(on) { if (simulated === !!on) return; simulated = !!on; applyOverridesToVoices(); }
+  function setSimulated(on, rival) { const two = !!on && !!rival; if (simulated === !!on && both === two) return; simulated = !!on; both = two; applyOverridesToVoices(); }
 
   function applyOverridesToVoices() {
     for (const v of voices) {

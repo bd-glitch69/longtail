@@ -1,6 +1,6 @@
 // Unified LONG/TAIL mockup shell controller (Pass A + B + C).
 import { openRadio, startRadio } from './radio.js';
-import { applyVolumes, setSimulated, simulated, tryVolume, vols, wireVolume } from './volume.js';
+import { applyVolumes, rivalToo, setRival, setSimulated, simulated, timeRival, tryVolume, vols, wireVolume } from './volume.js';
 import * as C from '../src/career.js';
 import { mayRace } from './shakedown.js';
 import * as CH from '../src/champ.js';
@@ -42,7 +42,7 @@ let jTab = 'fish'; // 'fish' | 'records' | 'log'
 let jFilter = 'all', jFind = '', jShown = 48;
 
 const scened = import('../src/scenery.js').then((m) => { scenery = m; if (!PHONE && curNav === 'pier') renderPier(document.getElementById('vPier'), ctxApp); }).catch(() => {});
-import('../src/audio.js').then((m) => { audio = m.createAudio(); applyVolumes(audio); if (PHONE) { try { audio.setMuted(localStorage.getItem('longtail.mute') === '1'); } catch (e) { /* the sound is on */ } } }).catch(() => {});
+import('../src/audio.js').then((m) => { audio = m.createAudio(); applyVolumes(audio); setTimeout(timeRival, 5000, ctxApp); if (PHONE) { try { audio.setMuted(localStorage.getItem('longtail.mute') === '1'); } catch (e) { /* the sound is on */ } } }).catch(() => {});
 
 (async () => {
   try {
@@ -314,6 +314,10 @@ function openSettings() {
         <input type="checkbox" id="stSim" ${simulated() ? 'checked' : ''}>
         <span><b>Simulated engine</b>: your own engine worked out as gas going through its pipes. About twice the work for this device; if the sound crackles, turn it off. Remembered on this device.</span>
       </label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;margin-top:6px">
+        <input type="checkbox" id="stRiv" ${rivalToo() ? 'checked' : ''} ${simulated() ? '' : 'disabled'}>
+        <span><b>And the boat beside you</b>: the same for your rival's engine. Half as much work again.</span>
+      </label>
     </div>
     <div class="panel" style="padding:8px">
       <h3>SAVE PROTECTION</h3>
@@ -349,7 +353,8 @@ function openSettings() {
   document.getElementById('stLow').onchange = (e) => { setLowPicture(e.target.checked); toast(`Picture: ${e.target.checked ? 'low' : 'full'} resolution.`); };
   wireVolume(document.getElementById('stEngV'), 'engine', ctxApp);
   wireVolume(document.getElementById('stAmbV'), 'river', ctxApp);
-  document.getElementById('stSim').onchange = (e) => { setSimulated(e.target.checked, ctxApp); toast(`Simulated engine ${e.target.checked ? 'ON' : 'OFF'}.`); tryVolume('engine', ctxApp, e.target); };
+  document.getElementById('stRiv').onchange = (e) => { setRival(e.target.checked, ctxApp); toast(`Rival's simulated engine ${e.target.checked ? 'ON' : 'OFF'}.`); };
+  document.getElementById('stSim').onchange = (e) => { setSimulated(e.target.checked, ctxApp); document.getElementById('stRiv').disabled = !e.target.checked; document.getElementById('stRiv').checked = rivalToo(); toast(`Simulated engine ${e.target.checked ? 'ON' : 'OFF'}.`); tryVolume('engine', ctxApp, e.target); };
   document.getElementById('stDet').onclick = () => toast('Baseline hashes: c7c083ca 6fc86e90 ed8e6e5a 7928249e');
 }
 

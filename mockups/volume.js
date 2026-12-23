@@ -14,12 +14,21 @@ let hand = read(SIM), test = null; try { test = JSON.parse(read(TEST)); } catch 
 export const byHand = () => hand === '1' || hand === '0', tested = () => test;
 /** Whether your own engine is simulated, gas in pipes and all, or sounds as the game always has. What the player set; or else what the check found; or else yes. Remembered on this device, because a phone may not be up to it. */
 export const simulated = () => (byHand() ? hand === '1' : test ? !!test.ok : true);
-const tell = (app) => { const a = app.getAudio(); if (a) a.setSimulated(simulated()); };
+// The rival's engine worked out the same way: never on a phone, and elsewhere only if this machine, timed once and quietly, does both in under half of one core
+const RIV = 'longtail.simrival', RTEST = 'longtail.simrivaltest', PHONE = typeof document !== 'undefined' && document.documentElement.classList.contains('phone'); let rHand = read(RIV), rTest = null; try { rTest = JSON.parse(read(RTEST)); } catch (e) { /* not timed */ }
+export const rivalToo = () => !PHONE && simulated() && (rHand === '1' || rHand === '0' ? rHand === '1' : !!(rTest && rTest.ok));
+const tell = (app) => { const a = app.getAudio(); if (a) a.setSimulated(simulated(), rivalToo()); };
+export function setRival(on, app) { rHand = on ? '1' : '0'; keep(RIV, rHand); tell(app); }
+export function timeRival(app) {
+  if (PHONE || !simulated() || rHand === '1' || rHand === '0' || (rTest && rTest.v === SOUND) || typeof Worker === 'undefined') return;
+  let w; try { w = new Worker(new URL('../src/soundtest-worker.js', import.meta.url), { type: 'module' }); } catch (e) { return; } const over = () => { clearTimeout(late); w.terminate(); }, late = setTimeout(over, 15000);
+  w.onerror = over; w.onmessage = ({ data: m }) => { if (m.done !== undefined) return; over(); if (document.hidden || !(m.share > 0)) return; /* not a fair test: next time, then */ rTest = { v: SOUND, ok: m.share <= 0.5, share: m.share }; keep(RTEST, JSON.stringify(rTest)); tell(app); }; w.postMessage(2);
+}
 export function setSimulated(on, app) { hand = on ? '1' : '0'; keep(SIM, hand); tell(app); }
 export function verdict(ok, share, app) { test = { v: SOUND, ok: !!ok, share }; keep(TEST, JSON.stringify(test)); tell(app); }
 const level = (k) => (vols[k] / AS_MIXED[k]) ** 2;
 /** Tell everything that makes a sound. audio: the game's; it may not have loaded yet. */
-export function applyVolumes(audio) { SND.setLevels(level('engine'), level('river')); if (audio) { audio.setLevels(level('engine'), level('river')); audio.setSimulated(simulated()); } }
+export function applyVolumes(audio) { SND.setLevels(level('engine'), level('river')); if (audio) { audio.setLevels(level('engine'), level('river')); audio.setSimulated(simulated(), rivalToo()); } }
 export function setVolume(k, v, audio) { vols[k] = v; try { localStorage.setItem(K, JSON.stringify(vols)); } catch (e) { /* only for this visit */ } applyVolumes(audio); }
 
 const IDLE = { rpm: 920, throttle: 0.08, boost: 0, load: 0.05, torque: 10, speed: 0, immersion: 0, wetLen: 0, shaftDrag: 0, dmg: 0, overboost: 0, cut: false, launched: false, blown: false, stalled: false, crashed: false, slow: 1 };

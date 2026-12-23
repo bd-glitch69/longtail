@@ -6,6 +6,7 @@
 import { LAYER_IDS, ENGINE_PROFILES, insidesOf, resolveAcousticConfig } from './audio-profiles.js';
 import { GasVoice } from './gasvoice.js';
 import { Blower } from './blower.js';
+import { Turbo } from './turbo.js';
 
 const TWO_PI = Math.PI * 2;
 const SIN_SIZE = 1024;
@@ -750,7 +751,7 @@ export class BoatAudioDSP {
     this.cycleCount = 0;
     this.cutPatternIdx = 0;
     this.cutWasOn = false;
-    this.breath = new Breathing(); this.gulpNow = 0; this.blower = new Blower(this.sr);
+    this.breath = new Breathing(); this.gulpNow = 0; this.blower = new Blower(this.sr); this.turbo = new Turbo(this.sr);
     this.popQueue = new Float32Array(LIM_EXH_BUF); // countdown samples for unburnt exhaust pops
     this.popAmp = new Float32Array(LIM_EXH_BUF);
     this.popWrite = 0;
@@ -859,7 +860,7 @@ export class BoatAudioDSP {
       'turboShaft', 'turboPhase0', 'turboPhase1', 'turboPhase2', 'gearPhase', 'fanPhase', 'propPhase', 'gurglePhase', 'thrLiftAccum', 'pink0', 'pink1', 'pink2', 'brown', 'crankDeg', 'cycleCount', 'dev', 'devS', 'air', 'corr', 'linkage', 'huntNow', 'prevSlam']) this[k] = 0;
     this.fireAvg = 1; this.bladeAmp = 1; this.lastBlade = -1; this.lastRodCycle = -1;
     for (const k of ['Rpm', 'Thr', 'Boost', 'Load', 'Torque', 'Speed', 'Imm', 'WetLen', 'ShaftDrag', 'Dmg', 'Overboost', 'Slow', 'Width']) this['s' + k] = this['t' + k];
-    this.modeSlow = -1; this.wake = 0; this.trouble.reset(); this._fitParts(); if (this.gas) this.gas.reset(); this.blower.reset(); this.breath.reset(0); this.gulpNow = 0;
+    this.modeSlow = -1; this.wake = 0; this.trouble.reset(); this._fitParts(); if (this.gas) this.gas.reset(); this.blower.reset(); this.turbo.reset(); this.breath.reset(0); this.gulpNow = 0;
     this.key.reset(this.key.off || this.key.state === DOWN || this.key.state === STILL);
     this.resetMeters();
   }
@@ -990,7 +991,7 @@ export class BoatAudioDSP {
     else this.thrLiftAccum *= 0.88;
 
     const activeBoost = Math.max(this.tBoost, this.turboShaft);
-    if (!this.blown && this.cfg.turboKind !== 'none' && activeBoost > 0.22 && (this.thrLiftAccum > 0.28 || (this.prevBoost - this.tBoost) > 0.14)) {
+    if (!this.blown && (this.cfg.turboKind === 'roots' || this.cfg.turboKind === 'screw' || this.cfg.turboKind === 'nitrous') && /* a turbo's valve and its flutter come out of src/turbo.js by themselves */ activeBoost > 0.22 && (this.thrLiftAccum > 0.28 || (this.prevBoost - this.tBoost) > 0.14)) {
       const strength = clamp(activeBoost * (0.6 + 0.6 * this.thrLiftAccum), 0.15, 1.25);
       if (this.bovEnv < 0.25 && this.surgeEnv < 0.25) {
         if (this.cfg.bovGain > 0.05) {
@@ -1277,7 +1278,7 @@ export class BoatAudioDSP {
     const dSlapR = Math.floor(sr * 0.0471); // ~16 m canal-bank reflection
     const degToRad = Math.PI / 180;
     const isBeltDriven = (c.turboKind === 'roots' || c.turboKind === 'screw');
-    const hasTurbo = (c.turboKind !== 'none' && !dead);
+    const hasTurbo = (c.turboKind !== 'none' && !dead), wheel = hasTurbo && !isBeltDriven && c.turboKind !== 'nitrous';
     const hasExp = c.expansionChamber > 0.02;
     const wgReflSign = (two && hasExp) ? 1.0 : -1.0; // open exhaust pipe reflects negatively!
     const pipeLoopAlpha = clamp(0.45 - c.pipeDamp * 0.55, 0.10, 0.42);
@@ -1299,7 +1300,6 @@ export class BoatAudioDSP {
     const invGearRatio = 1 / Math.max(0.4, c.gearRatio || 1);
     const bladeFrac = this.blades > 0 ? clamp(this.bladesLeft / this.blades, 0, 1) : 1;
     const missingBlade = (this.bladesLeft < this.blades && this.bladesLeft > 0) ? 1.0 : 0.0;
-    const harmMul = (c.turboKind === 'compound' || hasJet) ? c.secondaryRatio : (c.turboKind === 'roots' ? 2.0 : c.turboKind === 'screw' ? 1.5 : 2.0);
     const radScale = 0.85 + 0.25 * (1 - c.harmonicSmooth);
     const invHullWetDenom = 1 / Math.max(3, c.hullLength * 0.65);
 
@@ -1319,9 +1319,6 @@ export class BoatAudioDSP {
     const smMed8 = Math.min(0.24, smMed * 8);
     const smSlow8 = Math.min(0.12, smSlow * 8);
     const speedCurveBlock = Math.pow(clamp(this.sSpeed / 52, 0, 1.35), 1.2);
-    const tsCurveBlock = Math.pow(Math.max(0, this.turboShaft), 0.85);
-    // a blower is on a belt: its note is locked to the crank. A turbo's follows its own shaft
-    const whineHzBlock = isBeltDriven ? Math.max(c.whineHi * 0.06, c.whineHi * rn) * Math.max(0.25, this.sSlow) : (c.whineLo + (c.whineHi - c.whineLo) * tsCurveBlock) * Math.max(0.25, this.sSlow);
     const gearHzBlock = (rpmBase / 60) * c.gearMeshOrder * (c.gearWhineMul || 1) * Math.max(0.25, this.sSlow);
     const fanHzBlock = (180 + 820 * rn) * Math.max(0.25, this.sSlow);
     const propHzBlock = (rpmBase / 60) * invGearRatio * Math.max(0.25, this.sSlow);
@@ -1335,8 +1332,6 @@ export class BoatAudioDSP {
     const gurgleDPhase = 5.4 * TWO_PI * invSr;
     const gurgleActive = this.holed || this.tWaterAboard > 15;
     const gAmtBlock = this.holed ? 0.62 : clamp(this.tWaterAboard / 250, 0, 0.5);
-    const whineDPhase1 = whineHzBlock * TWO_PI * invSr;
-    const whineDPhase2 = whineDPhase1 * harmMul, whine2 = clamp((sr * 0.45 - whineHzBlock * harmMul) / (sr * 0.06), 0, 1); // an overtone higher than the sound can carry would come back down as another note
     const gearPerDeg = c.gearMeshOrder * (c.gearWhineMul || 1) * degToRad;
     const fanDPhase = fanHzBlock * TWO_PI * invSr;
     const cavBrightScale = 0.4 + 0.6 * c.propCavBright;
@@ -1350,6 +1345,8 @@ export class BoatAudioDSP {
     }
     // A BLOWER, bolted on or the one it came with: driven by the crank, so its note is the engine's own speed and nothing else
     if (hasBlower) { const own = c.blowerGain > 0.01, w = this.blower; if (own) w.fit('built', c.blowerOrder, c.unit); else w.fit(c.turboKind, 0, c.unit); /* one bolted on beside the one it came with: the one it came with is heard */ w.block(rpmBase, rn, this.sThr, own ? 0.35 + 0.3 * rn : this.sBoost * (c.boostBar || 0.7), own ? c.blowerGain * 0.36 : c.whineGain * 1.9, Math.max(0.25, this.sSlow)); }
+    // A TURBO: a wheel on the exhaust, with a box of air behind it
+    if (wheel) { const w = this.turbo; w.fit(c); w.block(clamp(this.sBoost * 0.86 + this.sThr * rn * 0.22, 0, 1.2), this.sThr, shaftTauBlock * 1.4, shaftTauDown, this.calm, Math.max(0.25, this.sSlow), numSamples); }
     if (this.leakEnv > 0.002) this.leakBP.set(3600, 0.8, sr);
     const pulse = c.rotary && !oil ? PULSE_ROTARY : PULSE[oil ? 'diesel' : 'petrol'][two ? 2 : 4];
 
@@ -1504,19 +1501,9 @@ export class BoatAudioDSP {
         this.turboShaft += (targetShaft - this.turboShaft) * (targetShaft > this.turboShaft ? alphaUp : alphaDown);
         const ts = this.turboShaft;
 
-        if (whineHzBlock > 80 && !isBeltDriven) {
-          this.turboPhase1 += whineDPhase1;
-          if (this.turboPhase1 > TWO_PI) this.turboPhase1 -= TWO_PI;
-          this.turboPhase2 += whineDPhase2;
-          if (this.turboPhase2 > TWO_PI) this.turboPhase2 -= TWO_PI;
-          const whineLevel = c.whineGain * (0.10 + 0.90 * ts * ts);
-          // the turbine is pushed round by separate puffs, and a wheel is never perfectly balanced
-          this.turboPhase0 += whineDPhase1 * 0.0909; if (this.turboPhase0 > TWO_PI) this.turboPhase0 -= TWO_PI;
-          const throb = clamp(1 + 0.55 * kick, 0.4, 1.7) * (1 + 0.10 * fastSin(this.turboPhase0));
-          sBoost += throb * (1 - 0.18 * (c.chargeCool || 0)) * (fastSin(this.turboPhase1) * 0.65 + fastSin(this.turboPhase0) * 0.10 * ts + fastSin(this.turboPhase2) * c.whineHarm * 0.45 * whine2) * whineLevel * 0.42;
-        }
+        if (wheel) { const w = this.turbo; w.step(kick, wNoise); const cool = 1 - 0.18 * (c.chargeCool || 0); sBoost += w.tone * c.whineGain * 0.42 * cool + (w.air * 0.9 * (1 + 0.45 * (c.chargeCool || 0)) + w.pipe * 0.9 + w.gone * 3) * c.airflowGain; } // src/turbo.js
         const rushAmt = isBeltDriven ? (0.15 + 0.85 * this.sThr) * rnNow : ts * (0.35 + 0.65 * this.sThr);
-        sBoost += this.turboRushBP.step(wNoise) * c.airflowGain * (1 + 0.45 * (c.chargeCool || 0)) * rushAmt * 0.45;
+        if (!wheel) sBoost += this.turboRushBP.step(wNoise) * c.airflowGain * (1 + 0.45 * (c.chargeCool || 0)) * rushAmt * 0.45;
 
         if (hasVnt) {
           const vntAmt = c.vntIdleWhistle * (0.25 + 0.75 * (1 - ts * 0.55)) * (rnNow * 1.4 > 1 ? 1 : rnNow * 1.4);

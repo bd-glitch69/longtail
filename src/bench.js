@@ -771,7 +771,7 @@ function drawVisuals() {
     if (!state.brokenShaft && state.imm > 0.05) drawCursor(propBpf, '#45e6a8', `BPF`, 0.65);
     if (cfg.turboKind !== 'none' && state.lastMeter) {
       const ts = state.lastMeter.turboShaft || 0;
-      const tf = cfg.whineLo + (cfg.whineHi - cfg.whineLo) * Math.pow(ts, 0.85);
+      const tf = cfg.whineHi / 3.2 * Math.sqrt(0.015 + 0.985 * ts);
       drawCursor(tf, '#ff7a1a', 'TURBO', 0.7);
     }
 

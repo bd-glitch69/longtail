@@ -2,10 +2,12 @@
 // running both ways along them. What is heard is the air leaving the open ends, and the block being hit from inside.
 //
 //   pipes      one-dimensional gas flow by its two travelling waves (Riemann's; the way Benson set it out): src/gaswave.js. l runs away from the engine, b runs back. A strong wave outruns a weak
-//              one, so its front steepens by itself; a widening pipe sends some of it back. The gas in a pipe is all at one heat, and what a shock wastes is left out
+//              one, so its front steepens by itself; a widening pipe sends some of it back. The gas in a pipe is all at one heat at a time, and what a shock wastes is taken off once for each trip down a pipe
 //   cylinders  one pressure and one mass each, with the piston, the fire, the walls and the valves working on them. Burnt gas left behind is counted, and it spoils the next bang:
 //              that is where an engine with a wild cam gets its lope from
 //   crankcase  a two-stroke breathes in under its piston, through a reed, and up through its ports
+//   heat       the gas comes out as hot as the fire left it, a few hundred degrees ticking over and a thousand flat out, and gives some of that to the pipes, which take their time to warm. Sound goes
+//              faster in hot gas, so every note a pipe has climbs as the engine is worked and sinks again when it is let be
 //   collector  fuel that nobody burnt gathers there, and may go off by itself
 //   crank      told its speed by the game; every bang pushes it on a little and every squeeze holds it back
 //
@@ -35,6 +37,9 @@ class Pipe {
   }
 }
 
+/** A strong wave stands up into a shock, and a shock wastes some of itself as heat, by the cube of how strong it is: a common wave loses nothing to speak of, and the blast from a cylinder on two bars of boost cannot build
+ *  on itself for ever. How much for each trip down a pipe is chosen: the least that stops that. */
+const SHOCK = 2;
 const GO = new Float64Array(1); // in an array, because a plain number that keeps changing is a new object every time, and the sound thread would have to stop and sweep them up
 /** Through a valve: how much goes from a cylinder (pc, Tc) by a hole of area Av into the engine's end of a pipe whose arriving wave is w (0: still air). kg/s, out of the cylinder; the wave to send in is left in GO[0].
  *  room: how much of the pipe a kilogram of it takes, against the hot gas the pipe is reckoned to be full of. A cylinder that does not burn pushes out cold air, a third the size, and must not be heard as if it were exhaust. */
@@ -62,13 +67,25 @@ export class GasEngine {
     // the space above the piston, once round. A rotary's chamber fills and empties the same way, at two thirds of the shaft's speed
     this.vol = new Float64Array(722); for (let i = 0; i < 722; i++) { const r = i * 0.5 * DEG, s = Math.sin(r) * 0.29; this.vol[i] = this.Vc + this.Vd * 0.5 * (1 - Math.cos(r) + (plan.kind === 'R' ? 0 : (1 - Math.sqrt(1 - s * s)) / 0.29)); }
     this.modes = plan.modes.map(([f, tau, g]) => { const r = Math.exp(-1 / (tau * sr)), w = 2 * Math.PI * Math.min(f, sr * 0.45) / sr; return { a: 2 * r * Math.cos(w), b: -r * r, g: g * Math.sin(w), y1: 0, y2: 0 }; }); this.kh = 1 - Math.exp(-2 * Math.PI * 800 / sr); this.kp = Math.exp(-1 / (0.004 * sr)); this.kl = Math.exp(-1 / (0.35 * sr));
-    this.calm = false; this.reset();
+    this.hot = [...this.heads, ...this.tails]; this.cool = this.hot.map((q) => ({ rho: q.rho, k: q.k, rT: q.rT, C: q.C, ar: Array.from({ length: q.n }, (_, i) => this.W.row[5][q.i + i]), fr: Array.from({ length: q.n }, (_, i) => this.W.row[6][q.i + i]) })); this.calm = false; this.reset();
   }
   /** deg: where the crank stands. */
   reset(deg = 0) {
     this.crank = deg; this.w = 0; this.mean = 0; this.map = this.p.boosted || this.p.diesel ? P0 : 0.45 * P0; this.outA = this.outB = this.inn = this.block = 0; this.thrW = 0; this.torque = 0; this.air = this.air1 = 0; this.pops = 0;
     for (let i = 0; i < this.n; i++) { const c = this.place(i); this.pc[i] = P0; this.V[i] = c; this.m[i] = P0 * c / (RG * 600); this.fresh[i] = this.back[i] = this.burn[i] = this.did[i] = this.side[i] = this.Q[i] = 0; this.pk[i] = P0; this.mk[i] = P0 * (this.p.caseV - c) / (RG * 320); }
+    this.eT = this.eM = 0; this.Te = this.age = this.spin = 0; this.wall1 = this.wall2 = 300; this.kH = this.kT = 1; this.tick = 0; this.Tb = this.p.Tex; for (let i = 0; i < this.hot.length; i++) this.suit(i, 1);
     this.W.clear(); for (const q of this.all) q.inL = q.inB = q.wl = q.wb = 0; this.rad.fill(0); this.was.fill(0); this.rw.fill(0); this.raw.fill(0); this.pop.fill(0); for (const m of this.modes) m.y1 = m.y2 = 0;
+  }
+  /** Pipe i, with sound going k times as fast in it as it was built for. */
+  suit(i, k) { const q = this.hot[i], c = this.cool[i], W = this.W.row, n = q.n, at = q.i, h = i - this.heads.length; q.C = c.C * k; for (let j = 0; j < n; j++) { W[4][at + j] = c.C * k; W[5][at + j] = c.ar[j] * k; W[6][at + j] = c.fr[j] * k; } q.a0 = (h < 0 ? this.p.aHead : this.p.aTail) * k; q.rho = c.rho / (k * k); q.k = c.k / k; q.rT = c.rT * k; if (h >= 0) { this.was[h] *= this.kT / k; /* the same breath, not a new one */ this.kr[h] = 1 - Math.exp(-this.dt * 1.6 * q.a0 / q.dn); } }
+  /** The heat in the pipes, a few hundred times a second. A pipe hangs in the open air, so it never gets as hot as what goes through it. An engine first met running has been running for a while; one that was started with the key was cold. */
+  warmth(t) {
+    if (this.held && this.age < 0.6) this.age = 9;
+    if (this.eM > 1e-9) { const T = clamp(this.eT / this.eM, 330, 1500); this.eT = this.eM = 0; this.Te = this.Te ? this.Te + (T - this.Te) * Math.min(1, t / (this.age < 0.2 ? 0.05 : 0.25)) : T; if (this.age < 0.6) { this.age += t; this.wall1 = 300 + 0.72 * (this.Te - 300); this.wall2 = 300 + 0.54 * (this.Te - 300); } }
+    else { this.wall1 += (300 - this.wall1) * t / 90; this.wall2 += (300 - this.wall2) * t / 120; return; }
+    const T = this.Te, h = T - 0.35 * (T - this.wall1), g = h * (this.p.turb > 0 ? 1 - this.spin : 1), e = g - 0.45 * (g - this.wall2); /* what a turbine takes out to push the air in is gone from the gas behind it */ this.wall1 += (300 + 0.72 * (T - 300) - this.wall1) * t / 9; this.wall2 += (300 + 0.6 * (g - 300) - this.wall2) * t / 20; this.Tb = h;
+    const f = (x, a) => clamp(Math.sqrt(x * (4 / 3 * RG)) / a, 0.7, 1.16), kH = f(h, this.p.aHead), kT = f(e, this.p.aTail);
+    if (Math.abs(kH - this.kH) > 0.0008) { for (let i = 0; i < this.heads.length; i++) this.suit(i, kH); this.kH = kH; } if (Math.abs(kT - this.kT) > 0.0008) { for (let i = this.heads.length; i < this.hot.length; i++) this.suit(i, kT); this.kT = kT; }
   }
   /** Where cylinder i is in its round: 0 at the top with the fire in it. */
   turn(i) { let t = this.crank * this.p.gear - this.p.angles[i]; const cy = this.p.cycle; if (t < 0) t += cy; if (t >= cy) t -= cy; return t; }
@@ -82,7 +99,7 @@ export class GasEngine {
       let th = at - P.angles[i]; if (th < 0) th += cy; if (th >= cy) th -= cy; const y = (th >= 360 ? th - 360 : th) * 2, j = y | 0, V0 = this.V[i], V = vol[j] + (vol[j + 1] - vol[j]) * (y - j), dV = V - V0, ph = th > cy - 120 ? th - cy : th, head = this.heads[i], run = this.runs[i]; this.V[i] = V;
       let p = this.pc[i], m = this.m[i], T = p * V0 / (m * RG), dH = 0, dm = 0; if (!(T > 200)) T = 200; else if (T > 3200) T = 3200;
       const part = this.fresh[i] / m, le = lift(th, P.evo, P.evc), li = lift(th, P.ivo, P.ivc), rT = le + li > 0 ? Math.sqrt(T) : 0;
-      if (le > 0) { const cold = this.go[i] ? 1 : T / (head.rT * head.rT), g = through(head, M[head.i], p, rT, P.Ae * le, cold < 1 ? cold : 1) * dt; head.inL = GO[0]; if (g > 0) { dH -= g * T; this.fresh[i] -= g * part; this.raw[this.of[i]] += g * part * this.wet; } else dH -= g * P.Tex; dm -= g; } else head.inL = M[head.i];
+      if (le > 0) { const cold = this.go[i] ? 1 : T / (head.rT * head.rT), g = through(head, M[head.i], p, rT, P.Ae * le, cold < 1 ? cold : 1) * dt; head.inL = GO[0]; if (g > 0) { this.eT += g * T; this.eM += g; dH -= g * T; this.fresh[i] -= g * part; this.raw[this.of[i]] += g * part * this.wet; } else dH -= g * this.Tb; dm -= g; } else head.inL = M[head.i];
       if (two) { // up from under the piston, and in from outside to under it
         const k = this.pk[i], C0 = P.caseV - V0, C1 = P.caseV - V, mk = this.mk[i], Tk = clamp(k * C0 / (mk * RG), 220, 700); let g = 0; if (li > 0) { g = (k > p ? P.Ai * li * k / Math.sqrt(RG * Tk) * psi(p / k) : -P.Ai * li * p / (16.941 * rT) * psi(k / p)) * dt; if (g > 0) { dH += g * Tk; this.fresh[i] += g; } else { dH += g * T; this.fresh[i] += g * part; } dm += g; }
         const arr = M[run.i]; let f = 0; if (P0 * pw(arr + 1, false) > k) f = -through(run, arr, k, Math.sqrt(Tk), P.reed) * dt; else GO[0] = arr; run.inL = GO[0]; // the reed opens inwards only
@@ -104,9 +121,9 @@ export class GasEngine {
       // the intake's far end: the box behind the throttle, or the open air
       const e = L[run.j], flow = run.rho * run.a0 * run.F1 * (e - boxX) / run.g1; run.inB = 2 * boxX - e; if (P.open) { inn -= flow - this.rw[i]; this.rw[i] = flow; } else suck -= flow;
     }
-    if (!P.open) { const top = P0 * (1 + boost + P.blown), r = this.map / top, A = P.idleA * (1 + 2.6 * fast) + (P.fullA - P.idleA) * (oil ? 1 : thr * thr) /* the idle valve lets more by at speed, as they do, or the box would be sucked flat */, g = r < 1 ? A * top / 293.4 * ease(r) * (1 + 0.05 * this.air) : -A * this.map / 293.4 * ease(1 / r); this.map = clamp(this.map + 1.4 * RG * T_AIR * (g - suck) * dt / P.box, 6000, 6e5); inn = g - this.thrW; this.thrW = g; } // the box and the throttle
+    this.spin = 0.07 * boost / (0.6 + 0.35 * boost); if (!P.open) { const top = P0 * (1 + boost + P.blown), r = this.map / top, A = P.idleA * (1 + 2.6 * fast) + (P.fullA - P.idleA) * (oil ? 1 : thr * thr) /* the idle valve lets more by at speed, as they do, or the box would be sucked flat */, g = r < 1 ? A * top / 293.4 * ease(r) * (1 + 0.05 * this.air) : -A * this.map / 293.4 * ease(1 / r); this.map = clamp(this.map + 1.4 * RG * T_AIR * (g - suck) * dt / P.box, 6000, 6e5); inn = g - this.thrW; this.thrW = g; } // the box and the throttle
     // where the pipes meet: one pressure for all of them, and what goes in comes out. A turbine holds the gas back on its way to the tail
-    const wh = 1 / P.aHead, wt = 1 / P.aTail; let A = 0, B = 0;
+    if ((this.tick = (this.tick + 1) & 63) === 0) this.warmth(64 * dt); const wh = 1 / (P.aHead * this.kH), wt = 1 / (P.aTail * this.kT); let A = 0, B = 0;
     for (let g = 0; g < this.kids.length; g++) {
       const K = this.kids[g], O = this.outs[g]; let s = 0, t = 0; for (let j = 0; j < K.length; j++) { const q = this.heads[K[j]], w = q.F1 * wh; s += w * L[q.j]; t += w; } for (let j = 0; j < O.length; j++) { const w = O[j].F0 * wt / (1 + P.turb); s += w * M[O[j].i]; t += w; }
       let x = s / t; const raw = this.raw[g] *= this.kl; if (raw > P.lights && !this.calm) { const c = raw / P.lights; if (this.rand() < dt * 9 * (c - 1) * (0.3 + fast)) { const d = 0.33 * raw * P.heat * 0.5 / (this.room[g] * P0) / 8; this.pop[g] = d > 0.055 ? 0.055 : d; /* half a bar: a bang, and not a shell */ this.raw[g] = 0; this.lit[g] = 0; this.pops++; } } if (this.pop[g] > 1e-5) { this.lit[g] += (1 - this.lit[g]) * this.ku; x += this.pop[g] * this.lit[g] * this.lit[g]; this.pop[g] *= this.kp; } // it takes a moment to catch, and a little longer to be over
@@ -114,7 +131,7 @@ export class GasEngine {
     }
     // the open ends: the air outside gives way, so the wave comes back upside down, all but the top of it, which gets out. What is heard is how fast the flow changes, and the tearing of a fast jet
     for (let i = 0; i < this.tails.length; i++) { const q = this.tails[i], e = L[q.j]; this.rad[i] += (e - this.rad[i]) * this.kr[i]; q.inB = -this.rad[i]; const u = (e + this.rad[i]) * 0.5 / q.g1, f = q.rho * q.a0 * q.F1 * (u + P.hiss * u * (u < 0 ? -u : u) * this.air), d = f - this.was[i]; this.was[i] = f; if (this.bank[i]) B += d; else A += d; }
-    for (let i = 0; i < this.all.length; i++) { const q = this.all[i], a = q.i, z = q.j; q.wl += (q.inL - q.wl) * q.kw; q.wb += (q.inB - q.wb) * q.kw; L[a - 1] = L[a - 2] = q.wl; M[a - 1] = 2 * M[a] - M[a + 1]; M[z + 1] = M[z + 2] = q.wb; L[z + 1] = 2 * L[z] - L[z - 1]; } W.step(); // the walls take the top off a wave: done once, on the way in
+    for (let i = 0; i < this.all.length; i++) { const q = this.all[i], a = q.i, z = q.j; let x = q.inL, y = q.inB; x -= SHOCK * x * x * x; y -= SHOCK * y * y * y; q.wl += (x - q.wl) * q.kw; q.wb += (y - q.wb) * q.kw; L[a - 1] = L[a - 2] = q.wl; M[a - 1] = 2 * M[a] - M[a + 1]; M[z + 1] = M[z + 2] = q.wb; L[z + 1] = 2 * L[z] - L[z - 1]; } W.step(); // the walls take the top off a wave: done once, on the way in
     this.mean += (tq - this.mean) * 3 * dt; this.torque = tq; const v = this.held ? this.w * 0.99 : this.w + ((tq - this.mean) / P.J / DEG - this.w * 9) * dt, lim = 0.22 * six; this.w = v > lim ? lim : v < -lim ? -lim : v; // the crank gives a little to every push
     let y = 0; for (let i = 0; i < this.modes.length; i++) { const o = this.modes[i], z = o.a * o.y1 + o.b * o.y2 + o.g * bang; o.y2 = o.y1; o.y1 = z; y += z; }
     this.outA = A * this.sr; this.outB = B * this.sr; this.inn = inn * this.sr; this.block = y;
