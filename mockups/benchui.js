@@ -7,6 +7,7 @@ import { DEG } from '../src/sim.js';
 import { Mooring } from '../src/afloat.js';
 import { esc } from './state.js';
 import { sharp } from './sharp.js';
+import { muteWord, muted } from './volume.js';
 
 /** The six you set the boat up with, in the order they are always shown. */
 /** Where the driver and the sand are, said under the set-up when somebody has moved them. */
@@ -86,7 +87,7 @@ export function dynoPanel(ids, { on, pulling, extra = '', under = '' }) {
   return `<div class="panel ws-dyno"><div class="dyno-acts">
       <button class="${on ? 'pk on' : ''}" id="${ids.eng}">${on ? 'STOP ENGINE' : 'START ENGINE'}</button>
       <button class="sm pk" id="${ids.rev}" title="Hold it and she goes, let go and she coasts" ${on ? '' : 'disabled'}>HOLD: REV</button>
-      <button class="sm ${pulling ? 'pk on' : 'alt'}" id="${ids.pull}" ${on ? '' : 'disabled'}>${pulling ? 'PULLING…' : 'DYNO PULL'}</button>${extra}<span class="ora sec-txt dyno-rpm" id="${ids.rpm}"></span></div>
+      <button class="sm ${pulling ? 'pk on' : 'alt'}" id="${ids.pull}" ${on ? '' : 'disabled'}>${pulling ? 'PULLING…' : 'DYNO PULL'}</button><button class="sm ${muted() ? 'alt' : 'ghost'}" id="${ids.eng}Snd" title="All of the game's sound, on or off. The same switch as the one in a race">${muteWord()}</button>${extra}<span class="ora sec-txt dyno-rpm" id="${ids.rpm}"></span></div>
     ${under}<div class="dyno-two${engineBig()}">${enginePlace(ids.pic)}<div class="dyno-box"><canvas id="${ids.cv}" class="dyno-cv"></canvas></div></div></div>`;
 }
 

@@ -18,7 +18,9 @@ import {
 import { PARAMS, HINTS, PRESETS } from './presets.js';
 import { HULLS, ENGINES, TURBOS, GEARBOXES, SHAFTS, PROPS, EXTRAS, barn } from './career.js';
 import { fireWords } from './cycle.js';
-import { buildBoat, torqueNA, propLoad } from './sim.js';
+import { buildBoat, torqueNA, holds, propLoad } from './sim.js';
+import { DRIVE } from './dyno.js';
+DRIVE.soon = true; // this page races nobody: see src/dyno.js
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -637,7 +639,7 @@ function stepBenchPhysics() {
     }
     state.lastTorque = Te;
     state.lastCut = cut;
-    state.lastOverboost = Math.max(state.overboostStress, tGross / Math.max(1, b.Tpk * s.strength));
+    state.lastOverboost = Math.max(state.overboostStress, tGross / Math.max(1, holds(b)));
   }
 
   // Push telemetry to audio engine

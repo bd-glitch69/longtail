@@ -6,6 +6,8 @@ import { RNG, hash32 } from './rng.js';
 import { initStruct, structStep, stepDebris, structSummary } from './struct.js';
 import { dsin, dcos, PI, TAU } from './dmath.js';
 import { initHeat, resetHeat, heatStep, heatSummary } from './heat.js';
+import { benchOf, engineOf, pull, DRIVE } from './dyno.js';
+import { firing, reckon, turn, WORN } from './misfire.js';
 
 export const DT = 1 / 240;
 export const RHO = 1000, RHO_AIR = 1.2, G = 9.81;
@@ -50,12 +52,16 @@ export class Lane {
 }
 
 // ---------------------------------------------------------------- boat
+/** What her engine pulls at full throttle with no boost, N m: by her own gas (src/dyno.js), or by the drawn hump the race used to run on, where there is no such curve or it is switched off. */
 export function torqueNA(b, rpm) {
-  const s = b.spec, r = (rpm - s.peakTorqueRpm) / (s.redline * 0.9);
+  const s = b.spec, B = b.bench; if (B && B.c) return pull(B.c, s.redline, rpm);
+  const r = (rpm - s.peakTorqueRpm) / (s.redline * 0.9);
   let k = 1 - 0.85 * r * r; if (k < 0.15) k = 0.15;
   if (rpm > s.redline) k *= Math.max(0, 1 - (rpm - s.redline) / (0.3 * s.redline));
   return b.Tpk * k;
 }
+/** The most she pulls with no boost, and what her block holds: so many times that, by the figure on its card. */
+export const topOf = (b) => (b.bench && b.bench.c ? b.bench.top : b.Tpk), holds = (b) => topOf(b) * b.spec.strength;
 
 const PL = { thrust: 0, Q: 0, J: 0 };
 /** A fully immersed propeller at engine rpm and advance speed Va: thrust (N), the torque the engine feels through any reduction (N m), advance ratio.
@@ -66,7 +72,8 @@ export function propLoad(s, rpm, Va, out) {
   out.thrust = RHO * kt * n * n * D4; out.Q = RHO * kq * n * n * D4 * D / gr; out.J = J; return out;
 }
 
-export function buildBoat(spec, laneIdx) {
+/** now: she is going to race and has to know what her engine pulls. Otherwise a page may be shown her first and told later (src/dyno.js: benchOf). */
+export function buildBoat(spec, laneIdx, now) {
   const L = spec.hullLength, B = spec.beam || 1.05, ds = L / NSEC;
   const b = { spec, lane: laneIdx, L, ds, sx: [], sy: [], sb: [], sca: [], ssa: [],
     x: 0, y: 0, vx: 0, vy: 0, th: 0, om: 0, lean: 0, leanCmd: 0, alpha: STAGE_ANGLE, throttle: 0.1, rpm: 900, boost: 0, dmg: Math.min(0.99, spec.startDamage || 0),
@@ -95,6 +102,7 @@ export function buildBoat(spec, laneIdx) {
   b.Tpk = 1; let best = 0;
   for (let rpm = 500; rpm <= spec.redline; rpm += 50) { const p = torqueNA(b, rpm) * rpm * TAU / 60; if (p > best) best = p; }
   b.Tpk = spec.engineKw * 1000 / best;
+  b.bench = benchOf(spec, now); // and from here on she pulls as her own gas does (src/dyno.js). Tpk stays what it was: the size her friction goes by
   massProps(b);
   return b;
 }
@@ -196,16 +204,17 @@ function stepBoat(b, lane, t, events) {
       const tau = tg > b.boost ? Math.max(0.05, s.turboLag) : 0.2 * s.turboLag + 0.05; b.boost += (tg - b.boost) * DT / tau;
     } else b.boost = 0;
     const ht = b.ht; // heat bookkeeping (src/heat.js), present only when the race has it switched on
-    let tGross = torqueNA(b, b.rpm) * (1 + 0.85 * b.boost) * thr * (1 - 0.3 * b.dmg); // a worn or hurt engine is down on power: up to 30% at the point of failure
+    let tGross = torqueNA(b, b.rpm) * (1 + 0.85 * b.boost) * thr; const F = b.fire; let got = 1; // a worn or hurt engine is down on power: up to 30% at the point of failure
+    if (F) { if (F.seen < 0 || b.dmg - F.seen > 0.001) { F.seen = b.dmg; reckon(F, b.dmg, b.dmgRev, b.dmgBoost); } tGross *= F.dull; got = turn(F, b.rpm * 6 * DT * F.spin); } else tGross *= 1 - WORN * b.dmg; // and it comes out of particular bangs: the ones that are not heard (src/misfire.js)
     if (ht) tGross *= ht.pw; // and so is a hot one: up to a quarter
-    let Te = alive ? tGross - fric : -fric * 4;
+    let Te = alive ? tGross * got - fric : -fric * 4;
     if (alive && b.rpm < 850) Te += Math.min(b.Tpk * 0.6, (850 - b.rpm) * 0.4);
     b.rpm = Math.max(0, b.rpm + (Te - Q) / s.inertia * DT * 60 / TAU);
     if (alive) {
       const over = b.rpm / s.redline - 1; if (over > 0) { const d1 = (over * over * 40 + over * 1.5) * DT / s.strength; b.dmg += d1; b.dmgRev += d1; }
       if (b.rpm > 0.9 * s.redline) { b.dmg += 0.003 * thr * DT / s.strength; b.dmgWear += 0.003 * thr * DT / s.strength; } // ordinary fatigue from being held flat out near the redline
-      const q = tGross / (b.Tpk * s.strength); if (q > 1) { b.dmg += (q - 1) * (q - 1) * 4 * DT; b.dmgBoost += (q - 1) * (q - 1) * 4 * DT; }
-      if (ht) { const dh = heatStep(b, ht, tGross, fric, thr, va, true); if (dh > 0) b.dmg += dh; if (ht.seized) b.dmg = 1; } // past its hot line an engine wears by heat alone, and far enough past it seizes
+      const q = tGross / holds(b); if (q > 1) { b.dmg += (q - 1) * (q - 1) * 4 * DT; b.dmgBoost += (q - 1) * (q - 1) * 4 * DT; }
+      if (ht) { const dh = heatStep(b, ht, tGross * got, fric, thr, va, true); if (dh > 0) b.dmg += dh; if (ht.seized) b.dmg = 1; } // past its hot line an engine wears by heat alone, and far enough past it seizes
       if (b.dmg >= 1) { const hot = ht && (ht.seized || (ht.dmg > b.dmgRev && ht.dmg > b.dmgBoost && ht.dmg > b.dmgWear)); b.blown = true; b.status = hot ? (ht.seized ? 'ENGINE SEIZED' : 'ENGINE COOKED') : 'ENGINE BLOWN'; events.push(hot ? { type: 'blow', boat: b.lane, heat: true } : { type: 'blow', boat: b.lane }); }
       else if (b.rpm < 300) { b.stalled = true; b.status = 'STALLED'; events.push({ type: 'stall', boat: b.lane }); }
     }
@@ -292,7 +301,7 @@ export function createRace(opts) {
   race.tree = { start: ts, green: ts + 1.5 };
   for (let k = 0; k < 2; k++) {
     race.lanes.push(new Lane(race.x0, race.x1, hash32('lane', seed), chop)); // the same swell in both lanes: neither is favoured
-    const b = buildBoat(opts.specs[k], k); b.wind = opts.wind || 0; if (opts.structural) { b.st = initStruct(b); b.st.measure = opts.structural === 'measure'; } if (thermal) b.ht = initHeat(b, opts.hour); race.boats.push(b); race.drivers.push(new Driver(opts.specs[k], seed, k, !!opts.together));
+    const b = buildBoat(opts.specs[k], k, true); if (DRIVE.gas) b.fire = firing(engineOf(opts.specs[k]), new RNG(hash32('fire', seed, opts.together ? 0 : k))); b.wind = opts.wind || 0; if (opts.structural) { b.st = initStruct(b); b.st.measure = opts.structural === 'measure'; } if (thermal) b.ht = initHeat(b, opts.hour); race.boats.push(b); race.drivers.push(new Driver(opts.specs[k], seed, k, !!opts.together));
   }
   // the opponent's reaction comes from his skill, his nerve and the seed; a reckless driver guesses the green and may jump it
   const d1 = race.drivers[1];
@@ -318,6 +327,7 @@ export function createRace(opts) {
 function launch(race, k) {
   const b = race.boats[k]; if (b.launched) return;
   b.launched = true; b.launchT = race.t; b.rt = race.t - race.tree.green;
+  if (race.opts.together && b.fire) { b.fire.deg = b.fire.next = b.fire.owed = 0; b.fire.rng = new RNG(hash32('fire', race.seed, 'go')); } // the two of a test run count their bangs from the same moment, and miss the same ones
   if (b.rt < 0) { b.foul = true; race.lights.red[k] = true; race.events.push({ type: 'foul', boat: k }); }
   race.events.push({ type: 'launch', boat: k });
 }

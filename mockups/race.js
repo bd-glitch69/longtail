@@ -91,6 +91,9 @@ function buildRaceConfig(ctxApp, mode, opts = {}) {
       matchupNote: `${O.distance} m · chop ${O.chop}${O.rival && O.rival.name ? ' · ' + O.rival.name : ''}`,
       raceOpts: { specs: cl(O.specs), distance: O.distance, chop: O.chop, wind: O.wind || 0, seed: O.seed >>> 0, structural: !!O.structural, dunk: O.dunk, playerRT: O.watch ? O.watchRT : undefined, aiRT: O.aiRT, hour: O.hour === undefined ? 17.6 : O.hour } };
   }
+  if (opts.quick) { // quick play and the tournament (src/quick.js): finished boats, no career, no bills
+    const Q = opts.quick; return { mode: 'player', title: Q.title.toUpperCase(), labels: ['You', Q.foe], boatNames: Q.boats, roundName: Q.round, isFixture: true, free: true, quick: Q, driverName: Q.driver, matchupNote: Q.note, raceOpts: JSON.parse(JSON.stringify(Q.opts)) };
+  }
   if (opts.free) { // the free-build sandbox: any two boats, no bills, nothing booked
     const F = opts.free, cl = (x) => JSON.parse(JSON.stringify(x)), late = F.distance > 400 ? { limit: 360 } : null, hs = (x) => C.heatSpec(cl(x), !!c.heat, inferEngineId(x)); // any boat over any distance, and time for the slowest to get there. Engine heat follows the setting; a challenger's boat comes as it was sent
     if (F.solo) return { mode: F.equal ? 'spectator' : 'player', title: `${F.equal ? 'COMPARISON PASS' : 'FREE RUN'} · ${F.a.name.toUpperCase()}`, labels: [F.a.name, 'Nobody'], boatNames: [F.a.name, 'Nobody'], roundName: 'Free-build', isFixture: true, free: true, freeOpts: F, solo: true,
@@ -376,7 +379,7 @@ function freezeRunResult(s) {
       if (r && r.rec) {
         lines.push(`${CH.ROUND_NAMES[r.rec.rd]} v ${CH.nameOf(c, r.rec.b)}: ${r.rec.w === 0 ? 'through' : 'beaten'} (${r.rec.why})`); if (d.wage) lines.push(`${d.name}'s fee -${d.wage.toLocaleString()}`); lines.push(`Fuel -${CH.running(c).fuel.toLocaleString()}`);
         const water = C.wreckWater(s.race.boats[0]); if (water) lines.push(`The engine went into the river turning: +${(water * 100).toFixed(0)}% wear.`);
-        const dm = c.engDmg[c.engine] || 0; if (dm >= 1) lines.push('The engine is scrap until rebuilt.'); else if (dm > 0.02) lines.push(`Engine wear ${(dm * 100).toFixed(0)}%: it carries into your next race today unless you mend it.`); if (c.hullBroken) lines.push('The hull is wrecked.');
+        const dm = c.engDmg[c.engine] || 0; if (dm >= 1) lines.push(...['The engine is scrap until rebuilt.', C.whyBlown(s.race.boats[0])].filter(Boolean)); else if (dm > 0.02) lines.push(`Engine wear ${(dm * 100).toFixed(0)}%: it carries into your next race today unless you mend it.`); if (c.hullBroken) lines.push('The hull is wrecked.');
         const nx2 = CH.nextRace(c); lines.push(nx2 ? (nx2.a === CH.YOU || nx2.b === CH.YOU ? `Next for you: ${CH.ROUND_NAMES[nx2.rd].toLowerCase()}.` : 'The meeting goes on.') : 'That was the last race of the meeting.');
       }
       ledger = { delta: c.money - m0, lines };
@@ -390,6 +393,7 @@ function freezeRunResult(s) {
     if (ledger) s.ctxApp.save();
   }
 
+  if (s.cfg.quick && !s.replaying && !s.quickTold) { s.quickTold = true; s.quickSay = s.cfg.quick.done(w, R); }
   if (s.cfg.free) ledger = { delta: 0, lines: ['A free-build run: nothing is booked, nothing is spent, and nothing wears.'] };
   if (s.cfg.freeOpts && s.cfg.freeOpts.challenge) { const ch = s.cfg.freeOpts.challenge, me = B[0], them = B[1], t = (x) => (x.et ? x.et.toFixed(3) + ' s' : String(x.status || 'did not finish'));
     ledger = { delta: 0, lines: [`A challenge from ${ch.by}. On their own run they did ${ch.et ? ch.et.toFixed(3) + ' s' : ch.status || 'not finish'}; today, beside you, their boat did ${t(them)}.`, me.et && ch.et ? (me.et < ch.et ? `Your time beats theirs by ${(ch.et - me.et).toFixed(3)} s.` : `Their time stands by ${(me.et - ch.et).toFixed(3)} s.`) : 'No two times to compare.', 'Send your run back with the link under SHARE & SEED.'] }; }
@@ -423,7 +427,7 @@ function freezeRunResult(s) {
       maxRpm: b.maxRpm, maxPitch: b.maxPitch, dmg: b.dmg, status: b.status, heat: b.heat || null,
       splits: b.splits.map(sp => sp ? { t: sp.t, v: sp.v } : null),
       struct: b.struct ? { blades: b.struct.blades, bladesLeft: b.struct.bladesLeft, bladePk: b.struct.pk ? b.struct.pk.blade : 0 } : null,
-      notes: s.cfg.solo && k ? [] : buildBoatNotes(s, k), clues: s.cfg.solo && k ? null : runClues(s, k),
+      notes: s.cfg.solo && k ? [] : buildBoatNotes(s, k).map((n) => (s.cfg.quick ? { ...n, btn: null } : n)), clues: s.cfg.solo && k ? null : runClues(s, k),
     })),
     logs: [s.logs[0].map(p => ({ ...p })), s.logs[1].map(p => ({ ...p }))],
     prevBest, prevRun, dBest, dPrev, dBase, run, firstBase, baseWords: s.cfg.base ? BL.words(s.cfg.base) : '', isNewBest, isTie, basisLabel,
@@ -454,7 +458,7 @@ function remember(s, R, B, w) {
 
 /** A3: Resolve a live championship heat at most ONCE across Back to Bracket, Watch Next, and Replay. */
 /** Once the light is green a race that means something has been run: a day, an entry, a bet or a place rests on it. */
-const counts = (s) => !!s && !s.settled && !s.replaying && !s.race.result && !s.cfg.isFixture && !s.cfg.isHistorical && !s.cfg.free && !s.cfg.online && s.cfg.mode !== 'test' && !!(s.cfg.rival || s.cfg.champMine || s.cfg.works || s.cfg.trial || s.cfg.card)
+const counts = (s) => !!s && !s.settled && !s.replaying && !s.race.result && (!!s.cfg.quick || !s.cfg.isFixture && !s.cfg.isHistorical && !s.cfg.free && !s.cfg.online && s.cfg.mode !== 'test' && !!(s.cfg.rival || s.cfg.champMine || s.cfg.works || s.cfg.trial || s.cfg.card))
   && (s.race.phase === 'running' || s.race.boats[0].launched);
 /** The rest of the race at once, from where it stands: the same steps the picture would have taken, so the same result. */
 function finishNow(s) {
@@ -484,8 +488,8 @@ export function launchLiveRace(host, ctxApp, mode = 'spectator', opts = {}) {
   const cfg = buildRaceConfig(ctxApp, mode, opts);
   const day0 = ctxApp.state.c.day; /* the day the race is run on: settling it moves the calendar */
   if (!cfg || cfg.walkover) { if (opts.works || opts.trial) { ctxApp.go('race', { mainTab: 'works' }); return; } ctxApp.toast(cfg ? cfg.walkover : 'Nothing is due to race.'); ctxApp.go('race'); return; }
-  cfg.novice = cfg.mode === 'player' && !cfg.free && !cfg.online && (ctxApp.state.c.wins + ctxApp.state.c.losses) < 2; /* the first two races say how the start works */
-  cfg.driverName = String((C.DRIVERS[ctxApp.state.c.driver] || {}).name || 'Your driver').split(' ').pop();
+  cfg.novice = cfg.quick ? !!cfg.quick.first : cfg.mode === 'player' && !cfg.free && !cfg.online && (ctxApp.state.c.wins + ctxApp.state.c.losses) < 2; /* the first two races say how the start works */
+  cfg.driverName = cfg.driverName || String((C.DRIVERS[ctxApp.state.c.driver] || {}).name || 'Your driver').split(' ').pop();
   if (cfg.raceOpts.wx === undefined && cfg.mode !== 'test' && (cfg.works || cfg.trial || cfg.booked || (!cfg.isFixture && !cfg.isHistorical))) todaysWater(ctxApp.state), cfg.raceOpts.wx = ctxApp.state.actualWx; /* a race run today is under today's sky */
   if (clockOn() && (cfg.mode === 'test' || (cfg.freeOpts && !cfg.freeOpts.challenge))) { /* the test clock (clock.js): the light and the sky of the time it is. The boats never see either. */
     const st = ctxApp.state, free = !!cfg.freeOpts, at = free ? freeAt() : careerAt(st); cfg.clock = { free, at };
@@ -642,7 +646,7 @@ function renderRaceShell(host) {
     const mp = host.querySelector('[data-mt="rtPause"]'); if (mp) mp.classList.toggle('on', s.paused);
   });
   bind('rtSound', () => { mutedNow = !mutedNow; setMute(mutedNow); const a = audioOf(s); if (a) { a.resume(); a.setMuted(mutedNow); } document.getElementById('rtSound').textContent = mutedNow ? 'SOUND OFF' : 'SOUND ON'; const ms = host.querySelector('[data-mt="rtSound"]'); if (ms) ms.textContent = mutedNow ? 'MUTED' : 'SOUND'; });
-  bind('rtExit', () => { if (s.cfg.online) { exitRace('online'); return; } if (s.cfg.free) { freeBack(s); return; } if (counts(s)) { finishNow(s); s.ctxApp.toast('The light had gone green, so the race counts. Here is how it ended.'); return; } resolveChampHeat(s); exitRace(s.cfg.mode === 'test' ? 'workshop' : 'race'); });
+  bind('rtExit', () => { if (s.cfg.online) { exitRace('online'); return; } if (s.cfg.quick && !counts(s)) { exitRace(s.cfg.quick.page); return; } if (s.cfg.free && !s.cfg.quick) { freeBack(s); return; } if (counts(s)) { finishNow(s); s.ctxApp.toast('The light had gone green, so the race counts. Here is how it ended.'); return; } resolveChampHeat(s); exitRace(s.cfg.mode === 'test' ? 'workshop' : 'race'); });
   host.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => document.getElementById(b.dataset.mt)?.click());
   const lBtn = document.getElementById('btnLaunch');
   if (lBtn) lBtn.onpointerdown = (e) => { e.preventDefault(); s.press = true; s.finger = true; s.deaf = Infinity; };
@@ -907,7 +911,7 @@ function openSlip() {
     } else {
       // Career driver slip: separate actual expenditure from estimated repair costs
       const netCash = fr.ledger ? fr.ledger.delta : fr.purseWon - fr.spentEntry - fr.spentWage;
-      body = `${fr.free && !(s.cfg.freeOpts && s.cfg.freeOpts.challenge) && !s.cfg.online ? '<div class="mut sec-txt">A free-build run: nothing is booked, nothing is spent, and nothing wears.</div>' : `
+      body = `${s.quickSay ? `<div class="panel" id="slQuick" style="padding:8px 10px;border-color:#ffe14a66"><b class="yel">${esc(s.quickSay.head)}</b><div class="sec-txt" style="line-height:1.5">${s.quickSay.lines.map((x) => esc(x)).join('<br>')}</div></div>` : fr.free && !(s.cfg.freeOpts && s.cfg.freeOpts.challenge) && !s.cfg.online ? '<div class="mut sec-txt">A free-build run: nothing is booked, nothing is spent, and nothing wears.</div>' : `
       <div class="panel" style="padding:8px 10px;border-color:#ffe14a66">
         <div class="row-between" style="flex-wrap:wrap;gap:6px">
           <b>${s.cfg.trial ? 'YOUR RUN' : 'RACE LEDGER (ACTUAL)'}</b>
@@ -958,7 +962,9 @@ function openSlip() {
     return { list: [me, them, ...bench.filter((x) => x !== mine)], a: me.id, b: them.id };
   };
   let foot = '';
-  if (s.cfg.online) {
+  if (s.cfg.quick) {
+    foot = `<button class="pk" id="slQuickGo">${esc(s.quickSay ? s.quickSay.next : 'BACK')} →</button><button class="ghost" id="slQuickMenu">MAIN MENU</button>`;
+  } else if (s.cfg.online) {
     foot = `<button class="pk" id="slBackRace">BACK TO ONLINE</button>${s.cfg.online.test ? '<button class="alt" id="slOnAgain">LAUNCH AGAIN</button>' : ''}`;
   } else if (s.cfg.freeOpts) {
     foot = `<button class="pk" id="slFreeBack">BACK TO ${s.cfg.freeOpts.back === 'garage' ? 'THE GARAGE' : 'FREE-BUILD'}</button><button class="alt" id="slFreeAgain">RUN AGAIN</button>${s.cfg.freeOpts.challenge ? '' : '<button class="ghost" id="slCopyTune">COPY TUNE</button>'}`;
@@ -973,7 +979,7 @@ function openSlip() {
   } else {
     foot = `<button class="pk" id="slBackRace">BACK TO RACING</button><button class="alt" id="slGoShop">WORKSHOP</button>`;
   }
-  foot += `<button class="ghost" id="slCopySlip">COPY SLIP</button>${comparable() ? '<button class="ghost" id="slCompare">COMPARE</button>' : ''}`;
+  foot += `<button class="ghost" id="slCopySlip">COPY SLIP</button>${!s.cfg.quick && comparable() ? '<button class="ghost" id="slCompare">COMPARE</button>' : ''}`;
 
   card.className = 'slip-card' + (s.slipTab !== 'share' ? ' wide' : '') + (isTest ? (fr.dBest !== null && fr.dBest > 0.0005 ? '' : ' win') : (won || isSpec || (fr.solo && B[0].et) ? ' win' : ''));
   card.innerHTML = `
@@ -1053,6 +1059,8 @@ function openSlip() {
   const bTn = card.querySelector('#slTrialNext'); if (bTn) bTn.onclick = () => launchLiveRace(document.getElementById('vRaceLive'), s.ctxApp, 'player', { trial: true });
   const b5 = card.querySelector('#slBackRace');
   if (b5) b5.onclick = () => { resolveChampHeat(s); exitRace('race'); };
+  const bQg = card.querySelector('#slQuickGo'); if (bQg) bQg.onclick = () => exitRace(s.cfg.quick.page);
+  const bQm = card.querySelector('#slQuickMenu'); if (bQm) bQm.onclick = () => exitRace('menu');
   const bFb = card.querySelector('#slFreeBack'); if (bFb) bFb.onclick = () => freeBack(s);
   const bFa = card.querySelector('#slFreeAgain'); if (bFa) bFa.onclick = () => launchLiveRace(document.getElementById('vRaceLive'), s.ctxApp, 'player', { free: Object.assign({}, s.cfg.freeOpts, s.cfg.freeOpts.challenge ? {} : { seed: (s.cfg.freeOpts.seed * 31 + 7919) >>> 0 }) });
   const bOn = card.querySelector('#slOnAgain');

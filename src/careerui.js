@@ -1,7 +1,8 @@
-import { runHeadless as runRaw, buildBoat } from './sim.js';
+import { runHeadless as runRaw, buildBoat, topOf } from './sim.js';
 import { initStruct, peakPropTorque } from './struct.js';
 // Career screens: the river (ladder), the workshop (parts, repairs, tuning), the crew and the ledger.
 import * as C from './career.js';
+import { spinOf } from './engine-mods.js';
 import { initChampUI } from './champui.js';
 import { PARAMS, HINTS, PRESETS, liveryEditor, liveryInput, cleanLivery } from './presets.js';
 
@@ -13,13 +14,13 @@ export function initCareerUI(env) {
   let tuneMsg = '', detMsg = '';
   // Three fixed races and the final-state hashes they gave on the build PC (node and Chromium) on 20 Dec 2026.
   // Any change to sim.js changes these: re-record them with `node tools/hashes.mjs`.
-  const DET_REF = 'c7c083ca 6fc86e90 ed8e6e5a 7928249e'; // all four re-recorded 22 Dec: boats are put on the line dry (sim.js START), and two of the river's boats were set up again for it
+  const DET_REF = 'da45ac72 b2cbc6c 59836bb9 c7e2fad8'; // 25 Dec: the simulated engine pushes the boat (src/dyno.js); with DRIVE.gas off the four of before come out, c7c083ca 6fc86e90 ed8e6e5a 7928249e. Those: all four re-recorded 22 Dec: boats are put on the line dry (sim.js START), and two of the river's boats were set up again for it
   function detCheck() { const out = []; for (const [a, b, chop, wind, seed] of [[1, 2, 1, 0, 77], [3, 1, 2.2, 5, 1234], [4, 2, 1.5, 8, 9]]) out.push(runRaw({ specs: [PRESETS[a], PRESETS[b]], distance: 300, chop, wind, seed, playerRT: 0.2 }).hash); out.push(runRaw({ specs: [PRESETS[4], PRESETS[3]], distance: 300, chop: 2.2, wind: 5, seed: 1234, playerRT: 0.2, structural: true }).hash); return out.join(' '); }
   const scoutCache = {}, oddsCache = {};
   // every race the career runs or previews follows the career's structural-failure switch, so the scouting and the bookmaker see what the river will see
   const runHeadless = (o) => runRaw(Object.assign({ structural: !!c.structural }, o));
   /** The strength of the boat as fitted, or with one part swapped: read from the same numbers the race uses. */
-  function strength(kind, id) { const cc = kind ? Object.assign({}, c, { [kind]: id }) : c, sp = C.buildSpec(cc), b = buildBoat(sp, 0), st = initStruct(b); return { st, need: peakPropTorque(sp, b.Tpk) }; }
+  function strength(kind, id) { const cc = kind ? Object.assign({}, c, { [kind]: id }) : c, sp = C.buildSpec(cc), b = buildBoat(sp, 0), st = initStruct(b); return { st, need: peakPropTorque(sp, topOf(b)) }; }
   function sinfo(kind, id) { if (!c.structural || (kind !== 'hull' && kind !== 'shaft' && kind !== 'prop')) return ''; const { st, need } = strength(kind, id);
     if (kind === 'hull') return ` &middot; <span style="color:#9fe">${st.mat.name}, ${(st.skinT * 1000).toFixed(1)} mm skin: bends at ${(st.Mcap / 1000).toFixed(0)} kN m, holes at ${(st.pcap / 1000).toFixed(0)} kPa</span>`;
     if (kind === 'shaft') { const m = st.Tcap / Math.max(1, need); return ` &middot; <span style="color:${m < 1.3 ? '#ff8a8a' : m < 2 ? '#ffd23a' : '#9fe'}">carries ${st.Tcap.toFixed(0)} N m: ${m.toFixed(1)} times your engine's ${need.toFixed(0)} N m; tube ${st.Bcap.toFixed(0)} N m in bending</span>`; }
@@ -93,7 +94,7 @@ export function initCareerUI(env) {
     return `<div class="cols"><div>
       <div class="panel" style="border-color:#ffe14a88"><h3>TODAY AT THE SCRAPYARD <small>(35% off, today only; tomorrow it is something else)</small></h3>${C.deals(c).map(([k, id]) => part(k, id, C.TABLES[k][id], k)).join('')}</div>
       ${fold('hull', 'HULLS', ``, `${Object.entries(C.HULLS).sort((a, b) => a[1].price - b[1].price).map(([id, h]) => part('hull', id, h, `${h.hullLength} m, ${h.hullMass} kg, beam ${h.beam}`)).join('')}`)}
-      ${fold('engine', 'ENGINES', ``, `${Object.entries(C.ENGINES).sort((a, b) => a[1].price - b[1].price).map(([id, e]) => part('engine', id, e, `${e.engineKw} kW, ${e.engineMass} kg, ${e.redline} rpm, block x${e.strength}`)).join('')}`)}
+      ${fold('engine', 'ENGINES', ``, `${Object.entries(C.ENGINES).sort((a, b) => a[1].price - b[1].price).map(([id, e]) => part('engine', id, e, `${e.engineKw} kW, ${e.engineMass} kg, ${Math.round(e.redline * spinOf(id))} rpm, block x${e.strength}`)).join('')}`)}
       ${fold('prop', 'PROPELLERS', ` <small>(the blank sets what sizes the prop man can cut)</small>`, `${Object.entries(C.PROPS).sort((a, b) => a[1].price - b[1].price).map(([id, x]) => part('prop', id, x, `${x.dMin} to ${x.dMax} m across, pitch to ${x.pMax} m, spinning mass ${x.inertia}`)).join('')}`)}
       ${fold('gearbox', 'GEARBOXES', ` <small>(engine turns : prop turns)</small>`, `${Object.entries(C.GEARBOXES).sort((a, b) => a[1].price - b[1].price).map(([id, x]) => part('gearbox', id, x, x.gMin === x.gMax ? '1 : 1 only' : `${x.gMin} to ${x.gMax} : 1, ${x.mass} kg`)).join('')}`)}
       ${fold('shaft', 'SHAFTS', ` <small>(at speed the shaft is most of your drag)</small>`, `${Object.entries(C.SHAFTS).sort((a, b) => a[1].price - b[1].price).map(([id, x]) => part('shaft', id, x, `drag ${x.shaftCd}, ${x.lenMin} to ${x.lenMax} m long`)).join('')}`)}

@@ -4,7 +4,7 @@
 import { installNose, installWheel } from './compressor.js';
 import { installBelt, installFan, installFly } from './drives.js';
 import { coolKind, whole, recipeOf } from '../src/engine-mods.js';
-import { read } from '../src/pipework.js';
+import { plan, read } from '../src/pipework.js';
 import { isDiesel } from '../src/cycle.js';
 import { Layer, exhaust, movePipes } from './pipes.js';
 import { Sheet, cleanText, curve, finish, hang, hex, hose, letters, tip, mouth, textWide, wear } from './kit.js';
@@ -39,7 +39,7 @@ const on = (p, x, y, k, flip = false) => {
 
 // ---- an exhaust made by hand (pipes.js). null when she has one out of the shop, which is drawn further down as it always was.
 function madeExhaust(sh, look, m, D, site) {
-  const d = m.exh ? read(m.exh, m) : null; if (!d) return null;
+  const d = m.exh && !(m.race && m.kind === '2' && m.exh === 'chamber') ? read(m.exh, m) : (m.race && m.kind === '2') || (m.kind === 'R' && !m.exh) ? plan('', m) /* the fat pipes a race two-stroke comes with, and the rotary's one pipe and its silencer, drawn as they are heard */ : null; if (!d) return null;
   const x = exhaust(d, m, Object.assign({ low: FLOOR - 6 }, site), D, look.seed || 1), L = new Layer(sh, x.box); sh.tips = x.tips; sh.pipes = x.pipes;
   return { back: () => x.back.forEach((f) => f(L)), front: () => x.front.forEach((f) => f(L)), done: () => L.done() };
 }
@@ -221,7 +221,8 @@ function assembleRotary(look, P, m, D, w, H) {
     // Exhaust side header pipes sweeping left-up
     const [ex, ey] = on(rotor, rx, rotY, 'exh');
     const q = [[ex, ey], [ex - 6, ey + 14], [rx - 22 - i * 4, rotY + 8], [rx - 44 - i * 6, rotY - 36]];
-    if (!X) { pipe(q, 5.2); mouth(sh, curve(q), 5.2); }
+    if (!X && m.exh === 'none' && !air.turbo) mouth(sh, [[ex + 2, ey], [ex + 1, ey], [ex, ey + 1]], 5); // nothing on it: a hole
+    else if (!X) { pipe(q, 5.2); mouth(sh, curve(q), 5.2); }
     // Leading + trailing spark plug boots!
     const [p1x, p1y] = on(rotor, rx, rotY, 'plug');
     const [p2x, p2y] = on(rotor, rx, rotY, 'plug2');
@@ -298,7 +299,8 @@ function assembleBoxer(look, P, m, D, w, H) {
     // Underside sweeping boxer exhaust headers!
     const qL = [[cxL - 18, cy + 12], [cxL - 14, FLOOR - 14], [x0 - 20, FLOOR - 10], [x0 - 48, FLOOR - 20]];
     const qR = [[cxR + 18, cy + 12], [cxR + 14, FLOOR - 16], [x0 + row - 10, FLOOR - 10]];
-    if (X) continue; pipe(qL, 4.4); pipe(qR, 4.4); if (!air.turbo && !i) tip(sh, x0 - 48, FLOOR - 20, -0.94, -0.34);
+    if (X) continue; if (m.exh === 'none' && !air.turbo) { for (const [x, y] of [qL[0], qR[0]]) mouth(sh, [[x, y - 3], [x, y - 1], [x, y + 1]], 4); continue; }
+    pipe(qL, 4.4); pipe(qR, 4.4); if (!air.turbo && !i) tip(sh, x0 - 48, FLOOR - 20, -0.94, -0.34);
   }
   // Low central split crankcase + twin overhead boxer covers
   sh.piece(base, x0, caseY, w('block'), { wide: row });
@@ -390,12 +392,12 @@ function assembleRadial(look, P, m, D, w, H) {
   turned(sh, x0, cy, [...Array(8).fill(13), ...arc(10, 24, 14).reverse(), ...Array(14).fill(25)], own);
   turned(sh, cx - 20, cy, Array(40).fill(30), finish(D.block));
   // one ring gathers all the exhausts. From the side a ring is a straight bar
-  if (!X) { const top = Math.max(...seen.map((q) => q.c)) * 55, low = Math.min(...seen.map((q) => q.c)) * 55; sh.tube([[ring, cy - low], [ring, cy - top]], 4.6, (s, u) => E(s, 0.2 + 0.4 * u), { tag: 4 }); }
+  const none = m.exh === 'none' && !T; if (!X && !none) { const top = Math.max(...seen.map((q) => q.c)) * 55, low = Math.min(...seen.map((q) => q.c)) * 55; sh.tube([[ring, cy - low], [ring, cy - top]], 4.6, (s, u) => E(s, 0.2 + 0.4 * u), { tag: 4 }); }
   for (const { c, s } of seen) {
     const y = cy - 55 * c; // the ports, and the pipe that feeds each pot
     sh.tube([[cx - 22, cy - 22 * c], [cx - 17, cy - 40 * c], [cx - 9, cy - 50 * c]], 2.2, (z, u) => finish(D.intake)(z, u), { tag: 1 });
-    if (!X) sh.tube([[cx - 6, y], [ring + 1, y]], 4, (z, u) => E(z, u * 0.2), { tag: 4 });
-    finnedPot(sh, cx, cy, c, s, D);
+    if (!X && !none) sh.tube([[cx - 6, y], [ring + 1, y]], 4, (z, u) => E(z, u * 0.2), { tag: 4 });
+    finnedPot(sh, cx, cy, c, s, D); if (!X && none) mouth(sh, [[cx - 4, y], [cx - 6, y], [cx - 8, y]], 4);
   }
   { // the cowl: flaps along its back edge, a painted band and a bright lip. Its open end is full of nosecone
     const x = cx + 3, L = 45, R = Array.from({ length: L }, (_, i) => (i < 7 ? 73 - i * 0.2 : i < 31 ? 72 : 50 + 22 * Math.sqrt(Math.max(0, 1 - ((i - 31) / 14) ** 2)))), lip = finish(D.fit), ink = [18, 16, 24];
@@ -410,7 +412,7 @@ function assembleRadial(look, P, m, D, w, H) {
   if (T) {
     if (!X) sh.tube(curve([[ring, cy - 40], [ring - 10, cy - 60], [h[0] + 18, h[1] + 16], h]), 6.2, (s, u) => E(s, 0.4 + 0.3 * u), { tag: 4 });
     hangTurbo(sh, air, D, H, E, T.x, T.y, !!X);
-  } else if (!X) { const out = curve([[ring, cy - 34], [ring - 14, cy - 56], [cx - 92, cy - 60], [cx - 134, cy - 66]]); sh.tube(out, 6.2, (s, u) => E(s, 0.4 + 0.6 * u), { tag: 4 }); mouth(sh, out, 6.2); }
+  } else if (!X && !none) { const out = curve([[ring, cy - 34], [ring - 14, cy - 56], [cx - 92, cy - 60], [cx - 134, cy - 66]]); sh.tube(out, 6.2, (s, u) => E(s, 0.4 + 0.6 * u), { tag: 4 }); mouth(sh, out, 6.2); }
   const sc = air.blower, bx = x0 + 1, by = sc ? cy - 71 - sc.h + 4 : 0, ix = cx - 150, iy = FLOOR - 42, home = [cx - 42, cy + 20, -0.3, 1]; // the cooler stands under the gearbox
   if (T) pipeBoost(sh, look, P, D, w, H, [...on(air.turbo, T.x, T.y, 'out').map((v, i) => v + 3 * i), 0.1, -1], sc ? (cool ? [bx + sc.w - 14, by + 5, 0.5, -1] : [bx + 16, by + 5, -0.4, -1]) : cool ? home : [cx - 40, cy - 22, -0.2, -1], ix, iy);
   if (sc) { hangBlower(sh, sc, D, w, bx, by, x0 + 7, cy, air.over); if (cool && !T) pipeBoost(sh, look, P, D, w, H, [bx + 4, by + 34, -1, 0.2], home, ix, iy); }
@@ -675,6 +677,8 @@ function assembleSingleUnit(look, P) {
     if (air.second) secondTurbo(sh, air, D, H, E, T.x, T.y);
     sh.piece(turbo, T.x, T.y, turboSkin(D));
     installWheel(sh, turbo, T.x, T.y, D);
+  } else if (m.exh === 'none') {
+    for (const [px, py] of hot) mouth(sh, [[px + 1, py - 3], [px, py - 1], [px - 1, py + 1]], r); // nothing on it: a row of holes
   } else if (isSuper && !small) {
     // Short headers into a common side dump, clear of the blower drive.
     const y=hot[0][1]+18;

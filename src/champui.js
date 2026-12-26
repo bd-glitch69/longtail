@@ -129,7 +129,7 @@ export function initChampUI(env, get, save, redraw) {
     const cc = c(), money0 = cc.money, r = CH.runNext(cc, race), lines = [], won = r.rec.w === 0, d = C.DRIVERS[cc.driver];
     lines.push(`${CH.ROUND_NAMES[r.rec.rd]} v ${CH.nameOf(cc, r.rec.b)}: ${won ? 'through' : 'beaten'} (${r.rec.why})`); if (d.wage) lines.push(`${d.name}'s fee -${d.wage.toLocaleString()}`); lines.push(`Fuel -${CH.running(cc).fuel.toLocaleString()}`);
     if (C.wreckWater(race.boats[0])) lines.push(`The engine went into the river turning: +${(C.wreckWater(race.boats[0]) * 100).toFixed(0)}% wear.`);
-    const dmg = cc.engDmg[cc.engine] || 0; if (dmg >= 1) lines.push('The engine is scrap until rebuilt.'); else if (dmg > 0.02) lines.push(`Engine wear ${(dmg * 100).toFixed(0)}%: it carries into your next race today unless you mend it.`); if (cc.hullBroken) lines.push('The hull is wrecked.');
+    const dmg = cc.engDmg[cc.engine] || 0; if (dmg >= 1) lines.push(...['The engine is scrap until rebuilt.', C.whyBlown(race.boats[0])].filter(Boolean)); else if (dmg > 0.02) lines.push(`Engine wear ${(dmg * 100).toFixed(0)}%: it carries into your next race today unless you mend it.`); if (cc.hullBroken) lines.push('The hull is wrecked.');
     const nx = CH.nextRace(cc); lines.push(nx ? (nx.a === CH.YOU || nx.b === CH.YOU ? `Next for you: ${CH.ROUND_NAMES[nx.rd].toLowerCase()}.` : 'The meeting goes on.') : 'That was the last race of the meeting.');
     save(); view = 'main'; return { won, delta: cc.money - money0, lines };
   }

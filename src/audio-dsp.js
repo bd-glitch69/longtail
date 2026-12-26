@@ -3,8 +3,12 @@
 // Shared identically between AudioWorklet (src/audio-worklet.js), ScriptProcessor fallback (src/audio.js),
 // and headless Node acoustic verification (tools/audiotest.mjs).
 
+import { mend, sick } from './mend.js';
+import { frailty } from './misfire.js';
 import { LAYER_IDS, ENGINE_PROFILES, insidesOf, resolveAcousticConfig } from './audio-profiles.js';
 import { GasVoice } from './gasvoice.js';
+import { ear, landings } from './metal.js';
+import { PropLoad } from './propload.js';
 import { Blower } from './blower.js';
 import { Turbo } from './turbo.js';
 
@@ -144,6 +148,8 @@ class Header {
 
 // ---------------------------------------------------------------- A thing that rings: a few resonances struck (hit) or shaken (drive) together
 const VALVE_HIT = 0.22; // the valve gear: how loud the landings are. Set by ear and against audio-reference/, not measured. What runs underneath is in Insides
+const TAP = 0.5, TICKS = 2; // the simulated engine only. Before a valve opens the slack in its gear is taken up, with a tap: how hard against its landing. And how much louder its valve gear is at idle (no more than before by six tenths of the redline), for its exhaust has the weight of real gas behind it. Chosen by ear, not measured. A diesel already has all the clatter of a real one
+const HEADG = [0.9, 1, 0.85, 0.8], HEADT = [0.0034, 0.0028, 0.0021, 0.0014], HEADHZ = [1, 1.63, 2.45, 3.7], LID = 0.6; // the head's four notes, how strong, how long (s) and how high they are when drawn; and how much of a landing the lid over the valves gets, chosen
 class ModeBank {
   constructor(n) { this.n = n; this.m = new Float64Array(n * 6); this.quiet = true; }     // for each: the last two values, then four numbers that say how it rings
   reset() { for (let i = 0; i < this.m.length; i += 6) this.m[i] = this.m[i + 1] = 0; this.quiet = true; }
@@ -165,6 +171,8 @@ class ModeBank {
     const m = this.m, a1 = m[0], b1 = m[6], c1 = m[12], d1 = m[18], a = drive * m[4] + hit * m[5] + m[2] * a1 + m[3] * m[1], b = drive * m[10] + hit * m[11] + m[8] * b1 + m[9] * m[7], c = drive * m[16] + hit * m[17] + m[14] * c1 + m[15] * m[13], d = drive * m[22] + hit * m[23] + m[20] * d1 + m[21] * m[19];
     m[1] = a1; m[0] = a; m[7] = b1; m[6] = b; m[13] = c1; m[12] = c; m[19] = d1; m[18] = d; return a + b + c + d;
   }
+  /** Left to ring by itself. */
+  fade() { const m = this.m; let s = 0; for (let o = 0; o < m.length; o += 6) { const y1 = m[o], y = m[o + 2] * y1 + m[o + 3] * m[o + 1]; m[o + 1] = y1; m[o] = y; s += y; } return s; }
   /** Once a block: whether it has died away, so a silent part costs nothing. */
   settle() { const m = this.m; let q = true; for (let o = 0; o < m.length; o += 6) { if (Math.abs(m[o]) + Math.abs(m[o + 1]) < 1e-7) m[o] = m[o + 1] = 0; else q = false; } this.quiet = q; }
 }
@@ -209,8 +217,8 @@ class Insides { // it works eight samples at a time: the noise of the last eight
     this.at = 0; while (this.at < this.n && this.deg[this.at] <= crankDeg) this.at++; this.next = this.at < this.n ? this.deg[this.at] : 1e9; this.was = crankDeg;
   }
   tune(c, k, sr) {
-    const hz = (c.blockHz || 850) * k; let h = ((c.unit >>> 0) || 7) >>> 0;
-    for (let i = 0; i < 4; i++) { h = (Math.imul(h, 0x9e3779b1) ^ (h >>> 13)) >>> 0; this.bank.set(i, hz * BLOCK[i] * (0.96 + 0.08 * (h & 255) / 255), BLOCK_TAU[i], 1, sr); const o = i * 6; this.bank.m[o + 4] *= BLOCK_SHAKE[i]; } // no two blocks are cast quite alike
+    const hz = (c.blockHz || 850) * k, own = c.gas ? c.gas.metal.low : null; /* the simulated engine's own block (src/metalplan.js) */ let h = ((c.unit >>> 0) || 7) >>> 0;
+    for (let i = 0; i < 4; i++) { h = (Math.imul(h, 0x9e3779b1) ^ (h >>> 13)) >>> 0; if (own) this.bank.set(i, own[i][0] * k, own[i][1], Math.sqrt(BLOCK_TAU[i] / own[i][1] * Math.min(1, ear(hz / k * BLOCK[i]) / ear(own[i][0]))), sr); /* a blow as loud to the ear as it was; but a lower note is not turned up to make it so */ else this.bank.set(i, hz * BLOCK[i] * (0.96 + 0.08 * (h & 255) / 255), BLOCK_TAU[i], 1, sr); const o = i * 6; this.bank.m[o + 4] *= BLOCK_SHAKE[i]; } // no two blocks are cast quite alike
     this.mid.set(hz * 1.2, 0.75, sr); this.top.set((c.clatterFreq || 2050) * 1.1 * k, 1.0, sr); this.decM = Math.exp(-1 / (WASH_TAU[0] * sr)); this.decT = Math.exp(-1 / (WASH_TAU[1] * sr));
     this.air1 = 1 - Math.exp(-TWO_PI * 900 * k / sr); this.air2 = 1 - Math.exp(-TWO_PI * 210 * k / sr); this.hi1 = 1 - Math.exp(-TWO_PI * 2400 * k / sr); this.hi2 = 1 - Math.exp(-TWO_PI * 1100 * k / sr);
   }
@@ -222,7 +230,7 @@ class Insides { // it works eight samples at a time: the noise of the last eight
     const heard = on * clamp(1.6 - 1.7 * eff, 0, 1), sm = (c.ironKnock || 0) > 0.02 ? 1 : heard; this.block4 = sm;
     this.spread = D.calm ? 0.35 : 1; const soft = D.calm ? 0.6 : 1; /* a tape to sleep to: the same engine, better run in */ this.deg8 = rpm * 6 * 8 / D.sr * D.sSlow; this.dt8 = 8 / D.sr * D.sSlow;
     this.knockK = D.gas ? 0 : IN_KNOCK * (c.ironKnock || 0) * Math.pow(clamp(this.lobes, 2.5, 10) / 4, 0.8 - 0.4 * idle) * (0.95 - 0.30 * e1) * (1 - 0.15 * clamp((rn - 0.25) / 0.75, 0, 1)) * (1 + 0.4 * idle); // more bangs overlap at speed, and between them they have to keep up with the exhaust
-    this.tickK = soft * IN_TICK * (c.dieselClatter || 0) * (1 + 0.4 * idle) * (0.80 - 0.32 * e1 + 0.20 * rn); this.pumpK = soft * IN_PUMP * k.injPump * few * (0.9 + 0.2 * e1) * (0.6 + 0.4 * idle);
+    this.tickK = soft * IN_TICK * (D.gas ? 1 - D.gas.e.trail : 1) /* no squirt, no tick */ * (c.dieselClatter || 0) * (1 + 0.4 * idle) * (0.80 - 0.32 * e1 + 0.20 * rn); this.pumpK = soft * IN_PUMP * k.injPump * few * (0.9 + 0.2 * e1) * (0.6 + 0.4 * idle);
     this.slapK = D.gas && !(D.key.held && D.key.state === DOWN) ? 0 : IN_SLAP * (k.pistonSlap + 1.2 * (c.forgedSlap || 0)) * few * sm * (1 - 0.5 * e1) * (1.15 - 0.35 * D.heat) * (1 + 0.9 * (D.calm ? 0 : D.sDmg)) * (0.6 + 0.6 * Math.min(1, rn * 1.5)); // pressed hard against one wall by a full load it knocks less; cold, forged or worn it has further to go
     this.turnK = on * IN_TURN * (0.7 * k.timeNoise + (c.strokes === 2 || c.rotary ? 0 : c.valvetrainGain || 0)) * (0.55 + 0.75 * rn); this.meshD = 0.5 * clamp(1.6 - rpm / 60 * k.timeOrder / 800, 0, 1);
     this.fanK = heard * IN_FAN * k.fanGain * Math.min(0.85, rpm / 1500); this.genK = heard * IN_FAN * k.genGain * Math.min(1, rpm / 1800); // the fan's hub slips, so it gains nothing from high revs
@@ -402,7 +410,7 @@ class Key {
   constructor() { this.bell = new ModeBank(4); this.cfg = null; this.who = ''; this.lit = new Uint8Array(MAX_CYL); this.reset(false); }
   /** off: the engine was off, and stays off. */
   reset(off) {
-    this.state = off ? OFF : RUN; this.off = !!off; this.on = this.held = this.heard = false; this.bell.reset(); this.lit.fill(0);
+    this.state = off ? OFF : RUN; this.off = !!off; this.fire = 1; /* how strong the last burn was that it let through */ this.on = this.held = this.heard = false; this.bell.reset(); this.lit.fill(0);
     this.w = this.wm = this.ang = this.t = this.ts = this.push = this.motor = this.hit = this.level = this.mesh = this.click = this.my = this.mv = this.mShake = this.cold = this.left = this.n = this.stopT = 0;
     this.gas = 0; this.trap = 1; this.dec = 1; this.move = 1; this.full = 55; this.blend = 1; this.rpm = 0; this.warm = 0; this.pulls = 0; this.pullNow = 0; this.crankT = 0; this.cough = false; this.drag = 1; this.quick = false; this.rocked = false; this.flare = 1; this.gone = true; this.said = false; this.clacked = true;
   }
@@ -462,7 +470,7 @@ class Key {
   _shut(d) {
     if (this.cfg !== d.cfg) this.fit(d); const running = this.state === RUN; if (running) { this.w = d.sRpm * (1 + d.devS) / 9.5493; this.ang = d.crankDeg; this.my = this.mv = this.gas = this.push = 0; this.wm = 0; this.motor = 0; }
     this.state = DOWN; this.on = this.held = true; this.gone = true; this.clacked = true; this.t = this.stopT = 0; this.trap = this.dec = 1; this.rocked = false; this.warm = 1; this.cold = 0; if (running) this.blend = 1;
-    this.full = clamp(this.w, 25, 80); this.left = d.stalled ? 0 : this.oil ? 1 + (d._rand() < 0.5 ? 1 : 0) : d._rand() < 0.35 ? 1 : 0; this.drag = d.stalled ? 2.1 : 1;
+    this.fire = 1; /* one already lit as the key turns burns as it would have */ this.full = clamp(this.w, 25, 80); this.left = d.stalled ? 0 : this.oil ? 1 + (d._rand() < 0.5 ? 1 : 0) : d._rand() < 0.35 ? 1 : 0; this.drag = d.stalled ? 2.1 : 1;
   }
   /** Once a block. Gives whether the crank is still ours. */
   block(d, dt) {
@@ -475,6 +483,7 @@ class Key {
       }
       if (this.state === STILL && this.t > 0.30) { this._end(d, this.said); return false; }
     }
+    if (!this.held && this.motor > 0) { this.motor *= Math.exp(-9 * dt); this.wm *= Math.exp(-6 * dt); this.level = this.motor * this.loud; this.meshD = this.wm * this.teeth / d.sr; } // the engine has gone off by itself, and the starter goes on dying down (step does it until then)
     if (!this.held && this.motor <= 0.004 && this.bell.quiet && this.hit === 0) { this.on = false; this.motor = 0; }
     this.rpm = Math.max(0, this.w * 9.5493); return this.held;
   }
@@ -559,22 +568,25 @@ class Trouble {
   constructor(sr) {
     this.sr = sr; this.io = new Float64Array(6); this.known = false; this.mine = false; this.on = false; this.was = new Float64Array(5); this.now = new Float64Array(5); this.big = new Float64Array(5);
     this.rod = new ModeBank(3); this.ping = new ModeBank(2); this.valve = new ModeBank(3); this.gasBP = new CytomicSVF(); this.rubBP = new CytomicSVF(); this.squealBP = new CytomicSVF(); this.steamHP = new CytomicSVF(); this.rumbleBP = new CytomicSVF();
-    this.pingAt = new Float32Array(PINGS); this.pingAmp = new Float32Array(PINGS); this.weak = new Float32Array(MAX_CYL); this.order = new Uint8Array(MAX_CYL); this.seat = 0; this.gasCyl = 0; this.reset();
+    this.pingAt = new Float32Array(PINGS); this.pingAmp = new Float32Array(PINGS); this.weak = new Float32Array(MAX_CYL); this.order = new Uint8Array(MAX_CYL); this.owes = new Uint8Array(MAX_CYL); this.seen = new Float64Array(MAX_CYL); this.seat = 0; this.gasCyl = 0; this.reset();
   }
   reset() {
+    this.told = false; this.out = 0; this.owes.fill(0);
     for (const b of [this.rod, this.ping, this.valve, this.gasBP, this.rubBP, this.squealBP, this.steamHP, this.rumbleBP]) b.reset(); this.pingAt.fill(-1); this.pingN = 0;
     this.big.fill(0); this.dmg = this.tDmg || 0; this.sStrain = this.sHot = this.sSteam = this.near = this.rate = this.hotRate = 0; this.lastDmg = this.lastHot = -1; this.clock = 0;
     this.rodHit = this.pingHit = this.valveHit = 0; this.rodTuned = -1; this.slowTuned = -1; this.gasAmp = this.gasNow = this.waver = this.waverT = 0; this.wander = 1; this.grip = 1; this.float = 0; this.live = this.on = this.alone = false; this.cy = 720; this.B0 = this.deep = this.rodG = this.rubG = this.gasG = this.steamG = 0; this.under = this.eff = 1;
   }
   /** Which cylinder is the weak one belongs to the engine, like the rest of its unevenness. */
   fit(c) {
-    let h = ((c.unit >>> 0) || 1) ^ 0x2f6e2b1; h = h >>> 0 || 1; const r = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; h >>>= 0; return (h & 0xffffff) / 0x1000000; }, n = Math.min(MAX_CYL, c.cyl || 1);
-    for (let i = 0; i < n; i++) { this.order[i] = i; this.weak[i] = r(); } for (let i = n - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), k = this.order[i]; this.order[i] = this.order[j]; this.order[j] = k; }
-    this.weak[this.order[0]] = 0; this.gasCyl = this.order[n > 1 ? 1 : 0]; this.n = n; this.rodTuned = -1; // order: the order they give up in. The weakest is the first to ping and the first to miss; the gasket goes next to another
+    const n = Math.min(MAX_CYL, c.cyl || 1), f = frailty(c.unit, n); // the race picks the same ones (src/misfire.js)
+    for (let i = 0; i < n; i++) { this.order[i] = f.order[i]; this.weak[i] = f.weak[i]; } this.gasCyl = f.gasket; this.n = n; this.rodTuned = -1; // order: the order they give up in. The weakest is the first to ping and the first to miss; the gasket goes next to another
     const a = c.angles || [0]; this.rodDeg = ((a[this.order[n > 2 ? 2 : 0]] || 0) + 14) % 360; this.gasDeg = a[this.gasCyl] || 0;
   }
   /** One telling from the race. harm: { rev, boost, run, heat, old } as shares of an engine, strain: torque over what the block holds (1 and up does harm), hot: how far past the hot line (2 seizes), steam: water boiling off. */
   tell(tel, dmg, calm) {
+    // missed: how many bangs of each cylinder have not come since the race began, counted by the race; out: the cylinders that are quite dead, a bit for each. What is new since the last telling is owed, three at most: a race that was
+    // skipped forward does not go silent. A caller that does not send them leaves it to the dice below, as before.
+    const m = calm ? undefined : tel.missed; if (m && m.length === this.n) { for (let i = 0; i < this.n; i++) { const d = m[i] - this.seen[i]; this.owes[i] = this.told && d >= 0 ? Math.min(3, this.owes[i] + d) : 0; this.seen[i] = m[i]; } this.told = true; this.out = tel.out | 0; } else if (this.told) { this.told = false; this.owes.fill(0); }
     const h = tel.harm, num = (v, hi) => (Number.isFinite(+v) ? clamp(+v, 0, hi) : 0); this.known = !!h && typeof h === 'object'; this.mine = this.known || calm; this.calm = calm;
     if (!this.known || calm) { this.now.fill(0); this.tDmg = this.tStrain = this.tHot = this.tSteam = 0; this.lastDmg = this.lastHot = -1; this.rate = this.hotRate = 0; if (calm && this.on) { this.big.fill(0); this.near = this.sSteam = this.sHot = this.sStrain = 0; } return; }
     const N = this.now; N[0] = num(h.run, 1) + num(h.old, 1); N[1] = num(h.rev, 9); N[2] = num(h.boost, 9); N[3] = num(h.heat, 9); this.tDmg = dmg; this.tStrain = num(h.strain, 3); this.tHot = num(h.hot, 3); this.tSteam = num(h.steam, 1);
@@ -606,10 +618,13 @@ class Trouble {
   }
   /** Before a burn: is this the cylinder that does nothing this time? The race takes up to 30% of a worn engine's power, so no more bangs than that are ever missing. */
   misses(D, i, rn) {
+    if (this.told) { if (this.owes[i] > 0) this.owes[i]--; else if (!(this.out >> i & 1)) return false; return this.gone(D); } // the race has said which
     if (!this.live) return false; const all = 0.3 * this.dmg * this.n, B = this.big; let p = 0;
     if (B[1] > 0.06) { const mine = all * Math.min(1, B[1] / this.dmg) * Math.min(1, (B[1] - 0.06) * 5); for (let k = 0; k < this.n; k++) if (this.order[k] === i) { p = clamp(mine - k, 0, 1); break; } }
     if (i === this.gasCyl && B[2] > 0.5) p = Math.max(p, Math.min(all, clamp((B[2] - 0.5) * 2.4, 0, 1)));
-    if (!(p > 0) || D._rand() >= p) return false;
+    return p > 0 && D._rand() < p && this.gone(D);
+  }
+  gone(D) {
     const c = D.cfg; if (D.huntOn > 0) D.dev -= D.gap / (c.idleTau || 0.8); // no push from that one
     if (c.combustion !== 'diesel' && D._rand() < 0.10) D._queuePop(Math.floor(this.sr * (0.03 + 0.05 * D._rand())), 0.2 + 0.2 * this.dmg); // what did not burn there may burn in the pipe
     return true;
@@ -697,7 +712,7 @@ export class BoatAudioDSP {
     this.tBoost = 0; this.sBoost = 0;
     this.tLoad = 0.12; this.sLoad = 0.12;
     this.tTorque = 0; this.sTorque = 0;
-    this.tSpeed = 0; this.sSpeed = 0;
+    this.tSpeed = 0; this.sSpeed = 0; this.airK = 300;
     this.tImm = 1; this.sImm = 1;
     this.tWetLen = 3; this.sWetLen = 3;
     this.tShaftDrag = 0; this.sShaftDrag = 0;
@@ -705,7 +720,7 @@ export class BoatAudioDSP {
     this.tOverboost = 0; this.sOverboost = 0;
     this.tSlow = 1; this.sSlow = 1;
     this.tWaterAboard = 0;
-    this.cut = false;
+    this.cut = false; this.dueOn = false; this.dueRn = 0; this.dueEff = 0; this.dueDead = false; // how things stand, for a cylinder whose spark is due
     this.launched = true;
     this.blown = false;
     this.stalled = false;
@@ -737,12 +752,12 @@ export class BoatAudioDSP {
     this.bladeTrim = new Float32Array(8);
     this.exA = new Exhaust(); this.exB = new Exhaust(); this.popSide = 0;
     this.ek = { dPipe: 100, dExp: 60, steepK: 0, radA: 0.1, loopA: 0.3, refl: -0.3, exp: 0, damp: 0, gBody: 0.76, gForm: 0.28, gSub: 0.6, gRad: 0, gain: 1, decPop: 0.99 };
-    this.tWidth = 1; this.sWidth = 1; this.calm = false; this.wake = 1; this.faults = 0;
+    this.tWidth = 1; this.sWidth = 1; this.calm = false; this.wake = 1; this.faults = 0; this.sinceLook = 0; this.mended = 0;
     // The engine's own small changes of speed about the one it is told to hold (see _idle)
     this.tHunt = 1; this.dev = 0; this.devS = 0; this.air = 0; this.corr = 0; this.linkage = 0; this.fireAvg = 1; this.gap = 0.03; this.huntNow = 0; this.huntOn = 0;
     this.cylResid = new Float32Array(MAX_CYL);
-    this.hullBank = new ModeBank(4); this.shaftBank = new ModeBank(3); this.propBank = new ModeBank(3); this.caseBank = new ModeBank(2); this.tickBank = new ModeBank(1); this.headBank = new ModeBank(4);
-    this.valveDeg = new Float64Array(MAX_CYL * 2); this.valveHit = new Float64Array(MAX_CYL * 2); this.valveN = 0; this.valveNext = 0; this.bedLow = 0; this.inside = new Insides(); // when in the cycle each valve shuts, and how hard
+    this.hullBank = new ModeBank(4); this.shaftBank = new ModeBank(3); this.propBank = new ModeBank(3); this.caseBank = new ModeBank(2); this.tickBank = new ModeBank(1); this.headBank = new ModeBank(4); this.lidBank = new ModeBank(2); this.lands = null; this.hitNow = new Float64Array(6); /* the simulated engine's valves: each cylinder's own share of the head's four notes and the lid's two (src/metalplan.js) */
+    this.valveDeg = new Float64Array(MAX_CYL * 4); this.valveHit = new Float64Array(MAX_CYL * 4); this.valveCyl = new Uint8Array(MAX_CYL * 4); this.valveN = 0; this.valveNext = 0; this.bedLow = 0; this.inside = new Insides(); // when in the cycle each valve shuts, and how hard
     this.modeSlow = -1; this.hullHit = 0; this.shaftHit = 0; this.caseHit = 0; this.tickHit = 0;
     this.pulseAvg = 0; this.rattleEnv = 0; this.jointHalf = 0; this.lastBlade = -1; this.bladeAmp = 1;
     this.pulling = false; this.prevSlam = 0; this.heat = 0; this.howl = 0; this.howlNow = 0; this.blowPhase = 0; this.howlLo = new CytomicSVF(); this.howlHi = new CytomicSVF(); this.blowBP = new CytomicSVF(); this.iceLP = 0; this.beltPhase = 0; this.turboPhase0 = 0; this.leakEnv = 0; this.trouble = new Trouble(this.sr);
@@ -849,10 +864,15 @@ export class BoatAudioDSP {
     return (this.pink0 + this.pink1 + this.pink2 + w * 0.06) * 2.2;
   }
 
+  /** Something in here is not a number. Put back what is broken from an engine newly built, and start again quietly. Once in a while: building one takes a moment. */
+  _mend() {
+    this.reset(); if (!sick(this) && !this.gas) return; if (this.mended > 0) return; this.mended = this.sr >> 1;
+    const d = new BoatAudioDSP(this.sr, 1); if (this.cfg) d.setConfig(this.cfg); mend(this, d); this.reset();
+  }
   /** Back to an engine that has made no sound yet, already at the speed it was last told to hold. */
   reset() {
     this.exA.reset(); this.exB.reset(); this.slapL.reset(); this.slapR.reset(); this.masterDC_L.reset(); this.masterDC_R.reset();
-    for (const b of [this.hullBank, this.shaftBank, this.propBank, this.caseBank, this.tickBank, this.headBank, this.inside, this.howlLo, this.howlHi, this.blowBP, this.buzzBP, this.sprayBP2, this.raspBP, this.raspEdgeBP, this.intakeSVF, this.intakeLugLP, this.intakeNoiseBP,
+    for (const b of [this.hullBank, this.shaftBank, this.propBank, this.caseBank, this.tickBank, this.headBank, this.lidBank, this.inside, this.howlLo, this.howlHi, this.blowBP, this.buzzBP, this.sprayBP2, this.raspBP, this.raspEdgeBP, this.intakeSVF, this.intakeLugLP, this.intakeNoiseBP,
       this.turboRushBP, this.turboVntBP, this.wgBP, this.bovBP, this.surgeBP, this.jetRumbleLP, this.clatterBP, this.ironKnockBP, this.valveBP, this.slapBP, this.fanBP, this.gearBP, this.detBP, this.rodBP, this.grindBP,
       this.propCavHP, this.propRingBP, this.propChopLP, this.shaftBP, this.hullSprayBP, this.hullModal, this.gurgleBP, this.leakBP]) b.reset();
     this.cylPhase.fill(-1); this.cylResid.fill(0); this.lastFire.fill(-1e9); this.popQueue.fill(0); this.popAmp.fill(0); this.activePops = 0;
@@ -860,8 +880,8 @@ export class BoatAudioDSP {
       'turboShaft', 'turboPhase0', 'turboPhase1', 'turboPhase2', 'gearPhase', 'fanPhase', 'propPhase', 'gurglePhase', 'thrLiftAccum', 'pink0', 'pink1', 'pink2', 'brown', 'crankDeg', 'cycleCount', 'dev', 'devS', 'air', 'corr', 'linkage', 'huntNow', 'prevSlam']) this[k] = 0;
     this.fireAvg = 1; this.bladeAmp = 1; this.lastBlade = -1; this.lastRodCycle = -1;
     for (const k of ['Rpm', 'Thr', 'Boost', 'Load', 'Torque', 'Speed', 'Imm', 'WetLen', 'ShaftDrag', 'Dmg', 'Overboost', 'Slow', 'Width']) this['s' + k] = this['t' + k];
-    this.modeSlow = -1; this.wake = 0; this.trouble.reset(); this._fitParts(); if (this.gas) this.gas.reset(); this.blower.reset(); this.turbo.reset(); this.breath.reset(0); this.gulpNow = 0;
-    this.key.reset(this.key.off || this.key.state === DOWN || this.key.state === STILL);
+    this.modeSlow = -1; this.wake = 0; this.trouble.reset(); this._fitParts(); if (this.gas) this.gas.reset(); if (this.load) this.load.reset(); this.blower.reset(); this.turbo.reset(); this.breath.reset(0); this.gulpNow = 0;
+    this.key.reset(this.key.off || this.key.state === DOWN || this.key.state === STILL); if (this.gas && this.key.off) this.gas.cut(); // switched off, it has no fuel until somebody starts it
     this.resetMeters();
   }
 
@@ -892,10 +912,18 @@ export class BoatAudioDSP {
       for (let i = 0; i < MAX_CYL; i++) this.cylAngleJitter[i] = 0;
       this.lastFire.fill(-1e9);
     }
-    this._fitParts(); this._fitGas(cfg.gas);
+    this._fitParts(); this._fitGas(cfg.gas); this._fitLoad(cfg.propDrive);
   }
   /** The simulated engine, when the config brings a plan for one (src/gasplan.js). Without it everything is as it always was. */
-  _fitGas(plan) { if (!plan) { this.gas = null; return; } if (this.gas && this.gas.key === JSON.stringify(plan)) return; this.gas = new GasVoice(plan, this.sr, () => this._rand()); this.crankDeg = 0; this.valveNext = 0; }
+  _fitGas(plan) { if (!plan) { this.gas = null; return; } if (this.gas && this.gas.key === JSON.stringify(plan)) return; this.gas = new GasVoice(plan, this.sr, () => this._rand()); this.gas.asks((i) => this._spark(i)); this.crankDeg = 0; this.valveNext = 0; }
+  /** The simulated engine asks about cylinder i. Turning too slowly to fire, it is as it was the last time. */
+  _spark(i) {
+    const e = this.gas.e, key = this.key; if (!this.dueOn) return e.go[i] === 1; const yes = this._burns(i, this.dueRn, this.breath.on ? this.breath.out : this.dueEff, this.trouble.mine ? 0 : this.sDmg, this.dueDead);
+    e.wet = key.held && (key.state === CRANK || key.state === DOWN) ? 0 : 1; return yes;
+  }
+
+  /** What the simulated engine is turning, on the end of its long bar (src/propload.js). It does nothing until the propeller is in the water. */
+  _fitLoad(v) { const g = this.gas; if (!g || !v) { this.load = null; if (g) g.e.prop = null; return; } if (!this.load || this.load.key !== JSON.stringify(v) || this.load.Je !== g.e.p.J) this.load = new PropLoad(v, g.e.p.J, this.sr / 2, () => this._rand()); g.e.prop = this.load; }
 
   /** A setting that is not a number would go round the pipe for ever, so it never gets in: the last good one is kept. */
   _sound(cfg) {
@@ -913,10 +941,13 @@ export class BoatAudioDSP {
     // The valves. A four-stroke's exhaust valve lands a little after the top of the next turn but one, and the inlet well after the bottom that follows it; a two-stroke diesel has exhaust valves only. No two are set
     // quite alike. A rotary and an ordinary two-stroke have none
     const V = [], four = c.strokes !== 2 && !c.rotary, shut = four ? [372, 588] : c.strokes === 2 && c.combustion === 'diesel' ? [236] : []; h = (((c.unit >>> 0) || 1) ^ 0x5bd1e995) >>> 0 || 1;
-    for (let i = 0; i < Math.min(MAX_CYL, c.cyl || 0); i++) for (const d of shut) V.push([(c.angles[i] + d - OPENS[four ? 4 : 2] + 5 * r() + cy) % cy, (d === 372 ? 1.1 : 0.9) * (1 + 0.4 * r())]);
-    V.sort((a, b) => a[0] - b[0]); this.valveN = V.length; V.forEach((v, i) => { this.valveDeg[i] = v[0]; this.valveHit[i] = v[1]; }); this.valveNext = 0; while (this.valveNext < V.length && V[this.valveNext][0] <= this.crankDeg) this.valveNext++;
+    for (let i = 0; i < Math.min(MAX_CYL, c.cyl || 0); i++) for (const d of shut) V.push([(c.angles[i] + d - OPENS[four ? 4 : 2] + 5 * r() + cy) % cy, (d === 372 ? 1.1 : 0.9) * (1 + 0.4 * r()), i]);
+    if (c.gas && shut.length) for (let i = 0; i < Math.min(MAX_CYL, c.cyl || 0); i++) for (const d of four ? [c.gas.evo, c.gas.ivo] : [c.gas.evo]) V.push([(c.angles[i] + d - OPENS[four ? 4 : 2] + 5 * r() + cy) % cy, TAP * (1 + 0.6 * r()), i]);
+    V.sort((a, b) => a[0] - b[0]); this.valveN = V.length; V.forEach((v, i) => { this.valveDeg[i] = v[0]; this.valveHit[i] = v[1]; this.valveCyl[i] = v[2]; }); this.hitNow.fill(0); this.lands = c.gas ? landings(c.gas.metal.where, 4, 2) : null; this.valveNext = 0; while (this.valveNext < V.length && V[this.valveNext][0] <= this.crankDeg) this.valveNext++;
     this.inside.fit(c, this.crankDeg); this.modeSlow = -1; this.trouble.fit(c);
   }
+  /** Valve i has come down: what each note of the head and the lid gets of it. */
+  _land(i) { const c = this.valveCyl[i] * 6, h = this.valveHit[i], H = this.hitNow, W = this.lands; for (let j = 0; j < 6; j++) H[j] += h * W[c + j]; }
   /** Tune the ringing parts. Only when a part or the speed of time changes. */
   _tuneModes(slow) {
     if (Math.abs(slow - this.modeSlow) < 0.004) return; this.modeSlow = slow;
@@ -925,7 +956,13 @@ export class BoatAudioDSP {
     for (let i = 0; i < 3; i++) this.shaftBank.set(i, c.shaftRingHz * c.shaftRatios[i] * k, c.shaftTau / Math.pow(c.shaftRatios[i], 0.5), c.shaftGains[i], sr);
     this.propBank.set(0, c.propSlapHz * k, 0.007, 1.0, sr); this.propBank.set(1, c.propRingHz * k, c.propRingTau * 0.6, 0.34 * c.propRing, sr); this.propBank.set(2, c.propRingHz * 2.37 * k, c.propRingTau * 0.4, 0.17 * c.propRing, sr);
     this.caseBank.set(0, c.gearCaseHz * k, c.gearCaseTau, 1.0, sr); this.caseBank.set(1, c.gearCaseHz * 1.83 * k, c.gearCaseTau * 0.7, 0.55, sr);
-    this.tickBank.set(0, 3650 * k, 0.011, 1.0, sr); const fin = this.inside.k.finRing, hh = (c.headHz || 1250) * k * (1 + 0.3 * fin), ht = 1 + 2.5 * fin; this.headBank.set(0, hh, 0.0034 * ht, 0.9, sr); this.headBank.set(1, hh * 1.63, 0.0028 * ht, 1.0, sr); this.headBank.set(2, hh * 2.45, 0.0021 * ht, 0.85, sr); this.headBank.set(3, hh * 3.7, 0.0014 * ht, 0.8, sr); this.inside.tune(c, k, sr); this.buzzBP.set(c.hullBuzzHz * k, 1.3, sr);
+    this.tickBank.set(0, 3650 * k, 0.011, 1.0, sr); const fin = this.inside.k.finRing, hh = (c.headHz || 1250) * k * (1 + 0.3 * fin), ht = 1 + 2.5 * fin; this.headBank.set(0, hh, 0.0034 * ht, 0.9, sr); this.headBank.set(1, hh * 1.63, 0.0028 * ht, 1.0, sr); this.headBank.set(2, hh * 2.45, 0.0021 * ht, 0.85, sr); this.headBank.set(3, hh * 3.7, 0.0014 * ht, 0.8, sr); if (c.gas) this._tuneHead(c.gas.metal, k, ht, hh / k); this.inside.tune(c, k, sr); this.buzzBP.set(c.hullBuzzHz * k, 1.3, sr);
+  }
+
+  /** The simulated engine has a head and lids of its own (src/metalplan.js). As loud together to the ear, for a landing, as the four notes it takes over from. */
+  _tuneHead(M, k, ht, hh) {
+    const sr = this.sr, g = HEADG, lid = M.lid, share = (w) => HEADT.reduce((s, t, i) => s + g[i] * g[i] * t * ht * w(hh * HEADHZ[i]), 0) / (M.head.reduce((s, x, i) => s + g[i] * g[i] * x[1] * w(x[0]), 0) + lid.reduce((s, x) => s + LID * LID * x[1] * w(x[0]), 0)), f = Math.sqrt(Math.min(share(ear), share(() => 1))); // whichever is less: a low lid is not turned up to be heard
+    for (let i = 0; i < 4; i++) this.headBank.set(i, M.head[i][0] * k, M.head[i][1], g[i] * f, sr); for (let i = 0; i < 2; i++) this.lidBank.set(i, lid[i] ? lid[i][0] * k : 0, lid[i] ? lid[i][1] : 1, LID * f, sr); if (this.gas) this.gas.e.body.tune(k);
   }
 
   setMixer(mix) {
@@ -951,7 +988,7 @@ export class BoatAudioDSP {
   setTelemetry(tel) {
     if (!tel || typeof tel !== 'object') return;
     const num = (v, lo, hi, def) => (Number.isFinite(+v) ? clamp(+v, lo, hi) : def);
-    this.tRpm = num(tel.rpm, 0, 16000, this.tRpm);
+    { const k = (this.cfg && this.cfg.spin) || 1; this.tRpm = num(tel.rpm * k, 0, 24000, this.tRpm); } // told the shaft's revs; the crank may turn faster (spinOf, src/engine-mods.js)
     this.tThr = num(tel.throttle, 0, 1, this.tThr);
     this.tBoost = num(tel.boost, 0, 1.5, this.tBoost);
     this.tLoad = num(tel.load, 0, 2, this.tLoad);
@@ -963,6 +1000,7 @@ export class BoatAudioDSP {
     this.tDmg = num(tel.dmg, 0, 1, this.tDmg);
     this.tOverboost = num(tel.overboost, 0, 2.5, this.tOverboost);
     this.tSlow = num(tel.slow, 0.05, 2, 1);
+    this.airK = tel.airK > 0 ? num(tel.airK, 260, 325, 300) : 300; // the air the engine breathes; 27 C when nobody says
     this.tWaterAboard = num(tel.waterAboard, 0, 1000, 0);
     this.tHunt = num(tel.hunt, 0, 1, 1); this.tWidth = num(tel.width, 0, 1, 1); this.calm = !!tel.calm; // calm: nothing sudden, for a tape to sleep to
     this.cut = !!tel.cut;
@@ -1038,10 +1076,11 @@ export class BoatAudioDSP {
     this.devS += (this.dev * h - this.devS) * Math.min(1, dt / 0.012); this.huntNow = this.devS;
   }
 
-  _scheduleCylinderFire(i, rpmNorm, effort, dmg, overboost, dead) {
-    const c = this.cfg, oil = c.combustion === 'diesel';
-    if (dead) return;
-    const key = this.key; if (key.held && !key.bang(this, i)) return;
+  /** Whether cylinder i burns this time. Asked once for each time it is due, and nowhere else: by the simulated engine just before its spark (src/gasengine.js), by the drawn one as it fires. */
+  _burns(i, rpmNorm, effort, dmg, dead) {
+    const c = this.cfg, T = this.trouble; if (T.live && T.misses(this, i, rpmNorm)) return false;
+    if (dead) return false;
+    const key = this.key; if (key.held && !key.bang(this, i)) return false;
 
     // Hard rev limiter cut: staggered deterministic-ish fuel/ignition cut cadence + unburnt bang!
     if (this.cut) {
@@ -1052,8 +1091,7 @@ export class BoatAudioDSP {
           this._queuePop(Math.floor(this.sr * (0.015 + 0.025 * this._rand())), 0.72 + 0.48 * c.overrunPop);
         }
         this.cutWasOn = true;
-        this.cylMisfire[i] = 1;
-        return;
+        return false;
       }
     } else {
       this.cutWasOn = false;
@@ -1063,15 +1101,20 @@ export class BoatAudioDSP {
     if (dmg > 0.30) {
       const missProb = (dmg - 0.30) * 0.58 * (1.2 - 0.5 * effort);
       if (this._rand() < missProb) {
-        this.cylMisfire[i] = 1; if (this.huntOn > 0) this.dev -= this.gap / (c.idleTau || 0.8); // no push at all from that one
+        if (this.huntOn > 0) this.dev -= this.gap / (c.idleTau || 0.8); // no push at all from that one
         // Unburnt charge can pop late in the hot exhaust pipe
         if (c.combustion !== 'diesel' && this._rand() < 0.38) {
           this._queuePop(Math.floor(this.sr * (0.03 + 0.06 * this._rand())), 0.55 + 0.55 * dmg);
         }
-        return;
+        return false;
       }
     }
+    return true;
+  }
 
+  /** Cylinder i has burnt: everything that is to be heard of it. */
+  _scheduleCylinderFire(i, rpmNorm, effort, dmg, overboost) {
+    const c = this.cfg, key = this.key, oil = c.combustion === 'diesel';
     this.cylMisfire[i] = 0;
     this.cylPhase[i] = 0;
 
@@ -1100,7 +1143,7 @@ export class BoatAudioDSP {
     if (this.breath.on) this.breath.bang(this, c, i, rpmNorm);
 
     // (the knock in the block, the injector, the valves and the pistons each have their own moment, which is not this one: see Insides)
-    this.hullHit += c.hullRing * (0.018 + 0.18 * effort) * baseAmp * (oil ? 1.5 : 1) * (0.8 + 0.4 * this._rand()); // the knock of each burn, straight through the engine mounts: this is what finds the high notes in a hull
+    this.hullHit += (c.rotary ? 0.5 : 1) * c.hullRing * (0.018 + 0.18 * effort) * baseAmp * (oil ? 1.5 : 1) * (0.8 + 0.4 * this._rand()); // the knock of each burn, straight through the engine mounts: this is what finds the high notes in a hull
     if (c.gearRattle > 0.02) this.rattleEnv = Math.min(1.2, this.rattleEnv + c.gearRattle * (0.12 + 0.88 * idleFactor) * (1 - 0.75 * Math.min(1, effort)) * (0.45 + 0.75 * this._rand())); // loose teeth, knocked together by every firing
     if (overboost > 0.72) this.leakEnv = Math.min(1.2, this.leakEnv + clamp((overboost - 0.72) * 1.5, 0, 0.8) * effort * (0.5 + 0.5 * this._rand())); // the head lifting: a chuff of gas before it knocks
 
@@ -1141,7 +1184,9 @@ export class BoatAudioDSP {
     for (let o = 0; o < numSamples; o += 128) {
       const n = Math.min(128, numSamples - o); this._render(outL, outR, o, n);
       // Everything here is fed by its own past, so one bad value would silence the engine for good. It shows at the end of the block it happened in: throw that block away and start again, quietly.
-      const end = outL[o + n - 1] + outR[o + n - 1]; if (end - end !== 0) { outL.fill(0, o, o + n); outR.fill(0, o, o + n); this.faults++; this.reset(); }
+      // The simulated engine can also go bad without a sound, so that is looked for too (src/mend.js).
+      this.sinceLook += n; if (this.mended > 0) this.mended -= n; let bad = false; if (!(this.sinceLook < this.sr * 0.25)) { this.sinceLook = 0; bad = sick(this); }
+      const end = outL[o + n - 1] + outR[o + n - 1]; if (bad || end - end !== 0) { outL.fill(0, o, o + n); outR.fill(0, o, o + n); this.faults++; this._mend(); }
       else if (this.wake < 1) { for (let s = o; s < o + n; s++) { this.wake = Math.min(1, this.wake + 25 * this.invSr); const g = this.wake * this.wake; outL[s] *= g; outR[s] *= g; } }
     }
   }
@@ -1259,13 +1304,13 @@ export class BoatAudioDSP {
 
     // ---- the parts that ring
     this._tuneModes(slowScale);
-    this.hullBank.settle(); this.shaftBank.settle(); this.propBank.settle(); this.caseBank.settle(); this.tickBank.settle(); this.headBank.settle();
+    this.hullBank.settle(); this.shaftBank.settle(); this.propBank.settle(); this.caseBank.settle(); this.tickBank.settle(); this.headBank.settle(); this.lidBank.settle();
     this.sprayBP2.set((620 + 3300 * c.hullSplashBright * speedN) * (0.5 + 0.5 * slowScale), 0.7, sr);
     const dtBlock = numSamples * invSr, heatT = dead ? 0 : clamp(effBase * rn * 1.2, 0, 1); this.heat += (heatT - this.heat) * Math.min(1, dtBlock / (heatT > this.heat ? 5 : 22));
-    if (!this.calm && this.heat > 0.12 && rn < 0.3 && this._rand() < this.heat * 3.2 * dtBlock) this.tickHit += 0.05 + 0.11 * this._rand();    // hot pipes ticking as they cool
+    // (Hot pipes used to tick here at idle, as they cooled. Lone 3650 Hz pings 8 to 13 dB over everything near them, in an engine that was running: pipes tick when it has been shut off. Gone, 25 Dec.)
     const chop = speedN * clamp(this.sWetLen / 2, 0, 1); if (chop > 0.05 && this._rand() < (3 + 11 * speedN) * dtBlock) { const a = this._rand(); this.hullHit += 0.34 * chop * a * a; } // small waves knocking on the bottom
     const steepK = c.waveSteep * effBase * effBase * sr * 0.00042, radGain = 1.9 * c.exhCrackle * (effBase * effBase + (c.rotary ? 5.5 * c.portOverlap * clamp(1 - effBase / 0.4, 0, 1) * clamp(1.4 - rn * 2.8, 0, 1) : 0)), radA = 1 - Math.exp(-TWO_PI * (2600 + 2300 * c.bodyBright + 1500 * rn) * (0.5 + 0.5 * slowScale) * invSr);
-    const hullEng = 2.0 * c.hullRing, shaftGain = 0.62 * c.shaftRing, whirlD = (propFreq - c.shaftWhirlHz) / (c.shaftWhirlHz * 0.20), whirl = dead ? 0 : Math.exp(-whirlD * whirlD);
+    const even = c.rotary ? 0.5 : 1, /* nothing in a rotor stops and turns back, and each push lasts three quarters of a turn: it shakes the boat and the shaft less than pistons do. How much less is a guess, by ear */ hullEng = 2.0 * c.hullRing * even, shaftGain = 0.62 * c.shaftRing, whirlD = (propFreq - c.shaftWhirlHz) / (c.shaftWhirlHz * 0.20), whirl = dead ? 0 : Math.exp(-whirlD * whirlD);
     const decRattle = Math.exp(-invSr / 0.010), decLeak = Math.exp(-invSr / 0.006), pulseA = Math.min(0.2, TWO_PI * 55 * invSr);
     const gearH1 = c.gearH[0], gearTop = (rpmBase / 60) * c.gearMeshOrder * (c.gearWhineMul || 1), gearH2 = gearTop * 2 < sr * 0.4 ? c.gearH[1] : 0, gearH3 = gearTop * 3 < sr * 0.4 ? c.gearH[2] : 0;
     const bladeN = Math.max(1, this.blades), bladeWear = c.wearProp || 0, sideOn = speedN > 0.02;
@@ -1352,9 +1397,9 @@ export class BoatAudioDSP {
 
     // Per-sample synthesis loop (zero transcendentals; control-rate smoothing every 8 samples)
     const T = this.trouble, mine = T.mine; T.block(this, dtBlock, rn, effBase, this.sSlow, dead); // what is wrong with this engine, when the race says what it is
-    const headBank = this.headBank, valveDeg = this.valveDeg, valveHit = this.valveHit; let valveNext = this.valveNext, bedLow = this.bedLow;
+    const headBank = this.headBank, valveDeg = this.valveDeg, valveHit = this.valveHit; let valveNext = this.valveNext, bedLow = this.bedLow; const lands = this.gas ? this.lands : null;
     const G = this.inside, hasRun = gMech > 0.0001 && (!dead || !G.quiet); G.block(this, dead ? 0 : rn, dead ? 0 : this.sRpm * hunted, effBase, hasRun); const gPink = G.pink, gWhite = G.white, gOut = G.out, gAir = G.air, gOn = G.busy, gHiss = G.breathes;
-    const gas = this.gas; if (gas) { gas.e.held = held; if (held && key.state === DOWN && key.left <= 0) gas.cut(); }
+    const load = this.load, gas = this.gas; if (gas) { gas.e.calm = this.calm; /* nothing sudden from it either */ gas.e.held = held; gas.e.wind = this.sSpeed; gas.e.trail = c.combustion === 'diesel' && !held ? breath.vac : 0; /* the same overrun the drawn engines know, so held steady it is nought */ if (Math.abs(gas.e.airK - this.airK) > 0.05) gas.e.breathe(this.airK); if (held && key.state === DOWN && key.left <= 0) gas.cut(); }
     let rpmNow = 0, rnNow = 0, eff = 0, immNow = 0, idleAmt = 0, driveWg = 1, degPer = 0, invAngle = false, sway = 0, wob = 1, ripple = 1;
     for (let s = 0; s < numSamples; s++) {
       if ((s & 7) === 0) { // what changes slowly is worked out every eighth sample
@@ -1373,10 +1418,11 @@ export class BoatAudioDSP {
         this.sWidth += (this.tWidth - this.sWidth) * smSlow8;
         rpmNow = dead ? 0 : (this.sRpm > 0 ? this.sRpm * hunted : 0); rnNow = clamp(rpmNow / redline, 0, 1.35); eff = breath.on ? breath.out : clamp(this.sThr * 0.64 + this.sLoad * 0.36, 0, 1.3); immNow = clamp(this.sImm, 0, 1);
         if (held) { rpmNow = key.step(this, 8 * invSr * this.sSlow); rnNow = clamp(rpmNow / redline, 0, 1.35); }
-        idleAmt = clamp(1.0 - (rnNow - 0.12) / 0.45, 0, 1); driveWg = 1.0 + c.waveSteep * (0.45 + 0.95 * eff); degPer = rpmNow * 6 * invSr * this.sSlow * T.grip; invAngle = rpmNow > 40;
+        idleAmt = clamp(1.0 - (rnNow - 0.12) / 0.45, 0, 1); driveWg = 1.0 + c.waveSteep * (0.45 + 0.95 * eff); degPer = rpmNow * 6 * invSr * this.sSlow * T.grip; invAngle = rpmNow > 40; this.dueOn = invAngle; this.dueRn = rnNow; this.dueEff = eff; this.dueDead = dead;
         sway = fastSin(this.propPhase); if (hasGear) wob = 1 + c.gearRunIn * fastSin(this.crankDeg * degToRad) + c.gearRunOut * sway; // once a turn: slow enough for this
         ripple = idleAmt > 0 ? 1.0 - c.crankRipple * idleAmt * 0.46 * fastSin(this.crankDeg * cylCount * invCycleDeg * TWO_PI) : 1.0; if (hasRun || gHiss) G.turn(this);
         if (held) ripple = 1 + (ripple - 1) * key.blend;
+        if (load) load.tell(8 * invSr, this, held ? 0 : rpmNow * T.grip, this.sBoost * (c.boostBar || 0), this.propPhase / TWO_PI);
       }
 
       // White, pink, brown noise sources
@@ -1399,9 +1445,10 @@ export class BoatAudioDSP {
       // Valves shutting: metal on metal, each at its own place in the cycle and not at the bang
       let landed = 0;
       if (hasMech && valveN > 0) {
-        if (nextCrank < prevCrank) { for (; valveNext < valveN; valveNext++) if (valveDeg[valveNext] >= prevCrank) landed += valveHit[valveNext]; valveNext = 0; }
-        for (; valveNext < valveN && valveDeg[valveNext] < nextCrank; valveNext++) if (nextCrank < prevCrank || valveDeg[valveNext] >= prevCrank) landed += valveHit[valveNext]; // one passed while nobody was listening does not land late
-        if (landed > 0) landed *= valveK * (0.5 + 0.9 * rnNow) * (0.8 + 0.4 * this._rand()) * VALVE_HIT; if (landed > 0) this.valveEnv = Math.min(1.5, this.valveEnv + c.valvetrainGain * (0.14 + 0.12 * idleAmt + 0.36 * rnNow * rnNow));
+        if (nextCrank < prevCrank) { for (; valveNext < valveN; valveNext++) if (valveDeg[valveNext] >= prevCrank) { landed += valveHit[valveNext]; if (lands !== null) this._land(valveNext); } valveNext = 0; }
+        for (; valveNext < valveN && valveDeg[valveNext] < nextCrank; valveNext++) if (nextCrank < prevCrank || valveDeg[valveNext] >= prevCrank) { landed += valveHit[valveNext]; if (lands !== null) this._land(valveNext); } // one passed while nobody was listening does not land late
+        const raw = landed; if (landed > 0) landed *= valveK * (0.5 + 0.9 * rnNow) * (0.8 + 0.4 * this._rand()) * VALVE_HIT * (gas && c.combustion !== 'diesel' ? 1 + (TICKS - 1) * idleAmt : 1); if (landed > 0) this.valveEnv = Math.min(1.5, this.valveEnv + c.valvetrainGain * (0.14 + 0.12 * idleAmt + 0.36 * rnNow * rnNow));
+        if (raw > 0 && lands !== null) { const H = this.hitNow, a = headBank.m, b = this.lidBank.m, g = landed / raw; for (let j = 0; j < 4; j++) a[j * 6] += H[j] * g * a[j * 6 + 5]; b[0] += H[4] * g * b[5]; b[6] += H[5] * g * b[11]; H.fill(0); this.lidBank.quiet = false; } // each valve strikes the head, and the lid over it, at its own place
       }
 
       // Check cylinder firings & accumulate combustion + intake pulses
@@ -1415,8 +1462,7 @@ export class BoatAudioDSP {
         if (fired && invAngle && this.cycleCount * cycleDeg + nextCrank - this.lastFire[i] > cycleDeg * 0.5) {
           this.lastFire[i] = this.cycleCount * cycleDeg + nextCrank;
           breath.take(this, c); if (breath.on) eff = breath.out;
-          if (!(T.live && T.misses(this, i, rnNow))) { this._scheduleCylinderFire(i, rnNow, eff, mine ? 0 : this.sDmg, mine ? 0 : this.sOverboost, dead); T.burnt(this, i, rnNow, eff); } else this.cylMisfire[i] = 1;
-          if (gas) gas.gate(i, !this.cylMisfire[i], !(held && (key.state === CRANK || key.state === DOWN))); // whoever did not burn here does not burn there
+          if (gas ? gas.burnt(i) : this._burns(i, rnNow, eff, mine ? 0 : this.sDmg, dead)) { this._scheduleCylinderFire(i, rnNow, eff, mine ? 0 : this.sDmg, mine ? 0 : this.sOverboost); T.burnt(this, i, rnNow, eff); } else this.cylMisfire[i] = 1;
         }
 
         if (hasInt) {
@@ -1461,7 +1507,7 @@ export class BoatAudioDSP {
       const push = pulseSum * invCylScale; this.pulseAvg += (push - this.pulseAvg) * pulseA; const kick = push - this.pulseAvg;
 
       // ---- 2. Layer 0: the exhaust, or the two of them
-      let exA = gas ? gas.o[0] : exhOn ? A.step(ek, wNoise, driveWg) : 0, exB = gas ? gas.o[1] : 0; if (gas && !two2) exA += exB;
+      let exA = gas ? gas.o[0] : exhOn ? A.step(ek, wNoise, driveWg) : 0, exB = gas ? gas.o[1] : 0; if (gas && gas.e.p.lean) { exA *= 1.2; exB *= 0.72; } /* 4 dB between the near side and the far one: a guess, liked by ear */ if (gas && !two2) exA += exB;
       if (two2 && exhOn && !gas) exB = B.step(ek, wNoise, driveWg);
       if (hasScream) {
         this.howlNow += (this.howl - this.howlNow) * 0.002; const edge = fastTanh(((A.radLP + (two2 ? B.radLP : 0)) * 2.2 + (A.out + (two2 ? B.out : 0)) * 0.5) * 1.6);
@@ -1544,7 +1590,7 @@ export class BoatAudioDSP {
         }
         if (c.valvetrainGain > 0.01) {
           sMech += this.valveBP.step(wNoise) * c.valvetrainGain * rnNow * rnNow * 0.24;
-          sMech += headBank.four((pNoise - bedLow) * G.shake * 0.6, landed + G.headHit); G.headHit = 0; bedLow += (pNoise - bedLow) * 0.09; // the head rings with every landing, and with what turns at the front of the engine
+          sMech += headBank.four((pNoise - bedLow) * G.shake * 0.600, (lands !== null ? 0 : landed) + G.headHit); if (!this.lidBank.quiet) sMech += this.lidBank.fade(); G.headHit = 0; bedLow += (pNoise - bedLow) * 0.09; // the head rings with every landing, and with what turns at the front of the engine
         }
         if (hasFan) {
           this.fanPhase += fanDPhase;
@@ -1606,13 +1652,13 @@ export class BoatAudioDSP {
       // ---- 9. Layer 7: Propeller Surface Chop, Cavitation & Missing-Blade Shudder
       let sProp = 0;
       if (hasProp && rpmNow > 120) {
-        this.propPhase += propDPhase;
+        const bites = load && load.on; this.propPhase += bites ? load.turned * Math.PI : propDPhase; // one propeller: the blade that is heard going in is the blade the crank feels
         if (this.propPhase > TWO_PI) this.propPhase -= TWO_PI;
         const pierce = 4.0 * immNow * (1.0 - immNow);
         const vent = clamp((0.94 - immNow) * 1.538, 0, 1) * (immNow > 0.03 ? 1 : 0.15) * (0.3 + 0.7 * this.sThr);
         // each blade strikes the water by itself: a slap, the hollow behind it, and the metal ringing. A lost blade is a gap in the beat
         const turn = this.propPhase * 0.15915494 * bladeN, bi = (turn | 0) % bladeN, fr = turn - (turn | 0); let hit = 0;
-        if (bi !== this.lastBlade) { this.lastBlade = bi; this.bladeAmp = bi < this.bladesLeft ? this.bladeTrim[bi & 7] * (0.86 + 0.28 * this._rand()) : 0; hit = this.bladeAmp * pierce; this.shaftHit += hit * 0.05; this.hullHit += hit * 0.02 * c.propChopWeight; }
+        if (bi !== this.lastBlade) { this.lastBlade = bi; this.bladeAmp = bi < this.bladesLeft ? (bites ? load.bite[bi & 7] : this.bladeTrim[bi & 7] * (0.86 + 0.28 * this._rand())) : 0; hit = this.bladeAmp * pierce; this.shaftHit += hit * 0.05; this.hullHit += hit * 0.02 * c.propChopWeight; }
         const fall = 1 - fr, bpfPulse = this.bladeAmp * (fr < 0.09 ? fr * 11.1 : 1) * fall * fall * fall * 1.25;
 
         const chopLP = this.propChopLP.step(pNoise);
@@ -1641,7 +1687,7 @@ export class BoatAudioDSP {
         }
         // The shaft: a long tube with a joint at the engine that tugs twice a turn, ringing in its own metal (or bamboo), and whipping at one speed
         let tug = 0; if (!dead && this.drive > 0) { const half = this.propPhase > Math.PI ? 1 : 0; if (half !== this.jointHalf) { this.jointHalf = half; tug = (0.022 + 0.16 * Math.min(1, this.sLoad)) * (0.7 + 0.6 * this._rand()) * (1 + 2.2 * c.wearShaft); } }
-        let ringS = this.shaftBank.step(kick * 0.5 + shaftNoise * 0.6, this.shaftHit + tug) * shaftGain * (1 + 1.6 * whirl * (0.6 + 0.4 * sway)); this.shaftHit = 0; ringS /= 1 + 2.2 * (ringS < 0 ? -ringS : ringS);
+        let ringS = this.shaftBank.step(kick * 0.5 * even + shaftNoise * 0.6, this.shaftHit + tug * even) * shaftGain * (1 + 1.6 * whirl * (0.6 + 0.4 * sway)); this.shaftHit = 0; ringS /= 1 + 2.2 * (ringS < 0 ? -ringS : ringS);
         const growl = c.wearShaft > 0.05 ? (this.growlLP += (pNoise - this.growlLP) * 0.05) * c.wearShaft * (0.5 + 0.5 * sway) * rnNow * 0.5 : 0;
         // The hull: the engine is bolted to it. Its firing, its knocks, the spray and every small wave go through the same planks
         let board = this.hullBank.step(kick * hullEng + sMech * 3.2 * c.hullRing + sprayRaw * 0.8 + ringS * 0.25, this.hullHit); this.hullHit = 0;

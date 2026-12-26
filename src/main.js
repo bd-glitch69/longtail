@@ -1,13 +1,15 @@
 // The game shell: garage, race loop, HUD, telemetry. The simulation (sim.js) knows nothing about any of this.
-import { createRace, stepRace, buildBoat, torqueNA, propLoad, DT, DEG, stateHash, dunked, START } from './sim.js';
+import { createRace, stepRace, buildBoat, torqueNA, topOf, holds, propLoad, DT, DEG, stateHash, dunked, START } from './sim.js';
+import { DRIVE, tell } from './dyno.js';
 import { blank, PRESETS, PARAMS, HINTS, cleanLivery, liveryEditor, liveryInput, HAIR_NAMES } from './presets.js';
 import { ENGINE_PROFILES, TURBO_PROFILES, inferEngineId, inferTurboId } from './audio-profiles.js';
 import { initCareerUI } from './careerui.js';
 import { initOnlineUI } from './mpui.js';
 import { wreckWater, buildSpec, TABLES, EXTRAS, GEARBOXES, rangeFor } from './career.js';
-import { cleanMods } from './engine-mods.js';
+import { cleanMods, spinOf } from './engine-mods.js';
 import { fireWords } from './cycle.js';
-import { drawFrame, drawBoatLocal, stepParticles, clearParticles, burst, todName, W } from './render.js';
+import { airAt } from './audio-feed.js';
+import { drawFrame, drawBoatLocal, stepParticles, clearParticles, burst, todName, W, LANE_Z } from './render.js';
 
 const $ = (id) => document.getElementById(id);
 const ctx = $('c').getContext('2d');
@@ -162,10 +164,11 @@ function hiRes(canvas, cssH) { // size a graph's backing store to the screen's r
   return { c, W: w, H: cssH };
 }
 const GFONT = '11px ui-monospace, Menlo, Consolas, monospace';
-function drawDyno(canvas, s) { // engine torque against what the propeller asks for: where they cross is where the engine sits
+DRIVE.soon = true; let dynoSeen = null; tell(() => { if (dynoSeen && dynoSeen[0].isConnected) drawDyno(...dynoSeen); }); // a new engine's own curve is worked out between frames, and the graph drawn again
+function drawDyno(canvas, s) { dynoSeen = [canvas, s]; // engine torque against what the propeller asks for: where they cross is where the engine sits
   const { c, W: Wd, H: Hd } = hiRes(canvas, 210), b = buildBoat(s, 0), rmax = s.redline * 1.2, o = { thrust: 0, Q: 0, J: 0 };
   const L = 40, R = 10, T = 66, B = 32, pw = Wd - L - R, ph = Hd - T - B;
-  const eng = (rpm, boost) => torqueNA(b, rpm) * (1 + 0.85 * boost), tmax = Math.max(50, eng(s.peakTorqueRpm, s.boostBar) * 1.2), X = (rpm) => L + rpm / rmax * pw, Y = (t) => T + ph - Math.min(1, Math.max(0, t / tmax)) * ph;
+  const eng = (rpm, boost) => torqueNA(b, rpm) * (1 + 0.85 * boost), tmax = Math.max(50, topOf(b) * (1 + 0.85 * s.boostBar) * 1.2), X = (rpm) => L + rpm / rmax * pw, Y = (t) => T + ph - Math.min(1, Math.max(0, t / tmax)) * ph;
   c.fillStyle = '#0b0d14'; c.fillRect(0, 0, Wd, Hd); c.font = GFONT; c.textBaseline = 'alphabetic';
   // grid and axes
   const tstep = [10, 20, 50, 100, 200, 500, 1000, 2000].find((q) => tmax / q <= 5) || 5000, rstep = rmax > 7000 ? 2000 : 1000;
@@ -174,7 +177,7 @@ function drawDyno(canvas, s) { // engine torque against what the propeller asks 
   c.textAlign = 'right'; for (let t = 0; t <= tmax; t += tstep) c.fillText(String(t), L - 5, Y(t) + 4);
   c.textAlign = 'center'; for (let r = rstep; r <= rmax; r += rstep) c.fillText(String(r / 1000), X(r), T + ph + 13); c.fillText('rpm x1000', L + pw / 2, Hd - 4); c.textAlign = 'right'; c.fillText('N m', L - 5, T - 8); c.textAlign = 'left';
   c.fillStyle = 'rgba(255,46,74,0.10)'; c.fillRect(X(s.redline), T, L + pw - X(s.redline), ph); c.strokeStyle = '#c2364a'; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(X(s.redline), T); c.lineTo(X(s.redline), T + ph); c.stroke(); c.setLineDash([]);
-  c.fillStyle = '#c2364a'; c.textAlign = 'right'; c.fillText('redline ' + s.redline, X(s.redline) - 4, T + 11); c.textAlign = 'left';
+  c.fillStyle = '#c2364a'; c.textAlign = 'right'; c.fillText('redline ' + s.redline + (spinOf(s.engineId) > 1 ? ' (engine ' + Math.round(s.redline * spinOf(s.engineId)) + ')' : ''), X(s.redline) - 4, T + 11); c.textAlign = 'left';
   const plot = (f, col, w) => { c.save(); c.beginPath(); c.rect(L, T - 1, pw, ph + 2); c.clip(); c.strokeStyle = col; c.lineWidth = w; c.beginPath(); for (let x = 0; x <= pw; x += 1) { const rpm = x / pw * rmax, v = f(rpm), y = T + ph - Math.max(0, v / tmax) * ph; if (x === 0) c.moveTo(L + x, y); else c.lineTo(L + x, y); } c.stroke(); c.restore(); };
   if (s.boostBar > 0) plot((r) => eng(r, 0), '#7b8794', 1.5);
   plot((r) => eng(r, s.boostBar), '#ffe14a', 2.2);
@@ -268,7 +271,7 @@ function stepDynoAudition() {
     DYNO.rpm = Math.max(550, Math.min(s.redline * 1.15, DYNO.rpm + (Te - qProp) / Math.max(0.03, s.inertia) * dt * 60 / (Math.PI * 2)));
     lastLoad = Math.min(1.5, qProp / Math.max(1, tNA * (1 + 0.85 * DYNO.boost)));
     lastQ = Te; lastCut = cut;
-    lastOverboost = Math.max(0, tGross / Math.max(1, b.Tpk * s.strength));
+    lastOverboost = Math.max(0, tGross / Math.max(1, holds(b)));
   }
   DYNO.torque = Math.max(0, lastQ); DYNO.cut = lastCut;
   if (audio) {
@@ -534,7 +537,7 @@ function teleText(r) {
 }
 
 const integ = (b) => { const st = b.st; if (!st) return ''; const w = Math.max(st.hull, st.skin, st.shaft, st.tube, st.prop); return st.drive === 0 ? '  NO DRIVE' : st.holed ? '  HOLED' : st.bladesLeft < st.blades ? '  BLADE LOST' : w > 0.05 ? '  struct ' + (100 - 100 * Math.min(1, w)).toFixed(0) + '%' : ''; };
-function tach(b) { const n = 14, f = Math.min(1.15, b.rpm / b.spec.redline), k = Math.round(f * n / 1.15); return 'RPM ' + '\u25ae'.repeat(k) + '\u25af'.repeat(n - k) + ' ' + (b.rpm / 1000).toFixed(1) + (b.rpm > b.spec.redline ? ' !!' : '') + (b.spec.boostBar > 0 ? '  ' + b.boost.toFixed(1) + ' bar' : '') + (b.dmg > 0.05 ? '  hurt ' + (b.dmg * 100).toFixed(0) + '%' : '') + (b.ht ? '  ' + b.ht.Tm.toFixed(0) + ' C' + (b.ht.x > 0 ? ' HOT' : '') : '') + integ(b); }
+function tach(b) { const n = 14, f = Math.min(1.15, b.rpm / b.spec.redline), k = Math.round(f * n / 1.15); return 'RPM ' + '\u25ae'.repeat(k) + '\u25af'.repeat(n - k) + ' ' + (b.rpm * spinOf(b.spec.engineId) / 1000).toFixed(1) + (b.rpm > b.spec.redline ? ' !!' : '') + (b.spec.boostBar > 0 ? '  ' + b.boost.toFixed(1) + ' bar' : '') + (b.dmg > 0.05 ? '  hurt ' + (b.dmg * 100).toFixed(0) + '%' : '') + (b.ht ? '  ' + b.ht.Tm.toFixed(0) + ' C' + (b.ht.x > 0 ? ' HOT' : '') : '') + integ(b); }
 // ---------------------------------------------------------------- loop
 let last = performance.now(), acc = 0, teleN = 0;
 /** One simulation tick plus the shell's bookkeeping (event sounds, run log, mechanic's samples). */
@@ -582,20 +585,23 @@ function frame(now) {
   if (audio) audio.update({
     paused: S.paused || S.inGarage,
     slow: slowEff,
+    ear: S.cam.x,
     boats: r.boats.map((x) => {
       const tNA = torqueNA(x, x.rpm);
       const tGross = tNA * (1 + 0.85 * x.boost) * x.throttle;
-      const overboost = Math.max(0, tGross / Math.max(1, x.Tpk * x.spec.strength));
+      const overboost = Math.max(0, tGross / Math.max(1, holds(x)));
       const dist = Math.abs(x.x - S.cam.x);
       return {
         spec: x.spec,
+        x: x.x,
+        across: LANE_Z[x.lane],
         rpm: x.rpm,
         redline: x.spec.redline,
         throttle: x.throttle,
         boost: x.spec.boostBar > 0 ? x.boost / x.spec.boostBar : 0,
         load: Math.min(1.5, x.tele.load || 0),
         torque: x.tele.torque || 0,
-        speed: Math.abs(x.vx),
+        speed: Math.abs(x.vx), airK: airAt(hour),
         immersion: x.tele.imm !== undefined ? x.tele.imm : (x.launched ? 1 : 0),
         launched: !!x.launched,
         cut: !!x.tele.cut,

@@ -1,7 +1,8 @@
 // Screen 2: WORKSHOP — Fast test-and-tune loop with your boat on the river, in the day's weather & light (outing.js),
 // DYNO PULL sweep, safe conflict-guarded RESTORE + 1-step UNDO, pinned BASELINE comparison and RPM crosshair guide.
 import * as C from '../src/career.js';
-import { buildBoat, torqueNA, propLoad } from '../src/sim.js';
+import { buildBoat, torqueNA, topOf, propLoad } from '../src/sim.js';
+import { tell } from '../src/dyno.js';
 import { initStruct } from '../src/struct.js';
 import { line as shakeLine } from './shakedown.js';
 import { ticketOf } from '../src/reach.js';
@@ -15,11 +16,12 @@ import { clockOn, hm } from './clock.js';
 import { OUT_H, OUT_W, Outing } from './outing.js';
 import { copyText, openCompare, runWith, testSlips, tuneText } from './slips.js';
 import { saveOutfit, fitOutfit, outfitMissing } from './logbook.js';
-import { cleanMods, shape } from '../src/engine-mods.js';
+import { cleanMods, shape, spinOf } from '../src/engine-mods.js';
 import { builderHtml, hushBuilder, stopBuilder, wireBuilder } from './enginebuild.js';
 import { EnginePic, wireEngine } from './enginepic.js';
 import { openHullShop } from './hullshop.js';
 import { openIdleTape } from './idletape.js';
+import { wireMute } from './volume.js';
 import { KIND_TABS, TUNE_KEYS, catStrip, dynoPanel, loadLine, partHead, partRow, say, sayLine, shortName, showTune, tuneRow, wireTune } from './benchui.js';
 
 let pvRaf = null;
@@ -53,8 +55,9 @@ export function safetyBadge(c, kind, id) {
   return `<span class="tag cy">${st.blades} BL · ${(st.bladeCap / 1000).toFixed(1)} kN</span>`;
 }
 
+let dynoSeen = null; tell(() => { if (dynoSeen && dynoSeen[0].isConnected) drawDynoCanvas(...dynoSeen); }); /* an engine nobody has run before is drawn by the hump on its card, and again when its own curve is in */
 export function drawDynoCanvas(cv, spec) {
-  if (!cv || !cv.isConnected) return;
+  if (!cv || !cv.isConnected) return; dynoSeen = [cv, spec];
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
   const Wd = Math.max(240, Math.round(cv.clientWidth || 360)), Hd = Math.max(110, Math.round(cv.clientHeight || 200)); /* as tall as the room it is given */
   if (cv.width !== Math.round(Wd * dpr) || cv.height !== Math.round(Hd * dpr)) {
@@ -67,7 +70,7 @@ export function drawDynoCanvas(cv, spec) {
   const b = buildBoat(spec, 0), rmax = spec.redline * 1.2, o = { thrust: 0, Q: 0, J: 0 };
   const L = 40, R = 10, T = 50, B = 24, pw = Wd - L - R, ph = Hd - T - B;
   const eng = (rpm, boost) => torqueNA(b, rpm) * (1 + 0.85 * boost);
-  const tmax = Math.max(50, eng(spec.peakTorqueRpm, spec.boostBar) * 1.2);
+  const tmax = Math.max(50, topOf(b) * (1 + 0.85 * spec.boostBar) * 1.2);
   const X = (rpm) => L + rpm / rmax * pw;
   const Y = (t) => T + ph - Math.min(1, Math.max(0, t / tmax)) * ph;
 
@@ -133,7 +136,7 @@ export function drawDynoCanvas(cv, spec) {
   c.fillStyle = '#ffe14a'; c.fillRect(8, 10, 12, 2); c.fillText('ENG TORQUE (N·m)', 24, 14);
   c.fillStyle = '#ff2e93'; c.fillRect(156, 10, 12, 2); c.fillText('PROP @ 0', 172, 14);
   c.fillStyle = '#19e3ff'; c.fillRect(8, 26, 12, 2); c.fillText('PROP @ 72 km/h', 24, 30);
-  c.fillStyle = '#c2364a'; c.textAlign = 'right'; c.fillText('RED ' + spec.redline, Wd - 8, 30);
+  c.fillStyle = '#c2364a'; c.textAlign = 'right'; c.fillText('RED ' + spec.redline + (spinOf(spec.engineId) > 1 ? ' (ENGINE ' + Math.round(spec.redline * spinOf(spec.engineId)) + ')' : ''), Wd - 8, 30);
   c.fillStyle = '#7e869c'; c.fillText('CALCULATED LOAD CURVES · ENGINE PREVIEW', Wd - 8, 43);
 }
 
@@ -430,14 +433,15 @@ export function renderWorkshop(host, ctxApp) {
       const river = !pulling && !!out.boat; if (river) { dynoRpm = out.boat.rpm; dynoThr = out.boat.throttle; dynoBoost = out.boat.boost; } else { // out on the water it is the simulation's engine; only the dyno pull is worked out here
       dynoThr += (thrT - dynoThr) * 0.18;
       const tgt = 880 + dynoThr * (sp.redline * 0.99 - 880);
-      dynoRpm += (tgt - dynoRpm) * (pulling ? 0.09 : 0.14);
+      dynoRpm = Math.min(sp.redline * 1.01, dynoRpm + (tgt - dynoRpm) * (pulling ? 0.09 : 0.14)); // a slower engine fitted while a fast one screamed does not start at the fast one's revs
       dynoBoost = sp.boostBar > 0 ? Math.max(0, Math.min(sp.boostBar, ((dynoRpm / sp.redline) - 0.35) * sp.boostBar * 1.45 * (0.2 + 0.8 * dynoThr))) : 0; }
       const aud = getAudio();
       if (aud) aud.updatePreview(river ? out.tel() : { rpm: dynoRpm, throttle: dynoThr, boost: sp.boostBar > 0 ? dynoBoost / sp.boostBar : 0, load: dynoThr * 0.75, torque: 100, speed: pulling ? 18 : 0, immersion: pulling ? 0.9 : 0, wetLen: 0, shaftDrag: 0, dmg: 0, overboost: 0, cut: dynoRpm > sp.redline, launched: pulling, blown: false, stalled: false, crashed: false, slow: 1 }, sp);
-      drawDynoCanvas(document.getElementById('wsDyno'), sp); { const ro = document.getElementById('wsRpm'); if (ro) ro.textContent = `${Math.round(dynoRpm)} rpm${dynoBoost > 0.05 ? ' · ' + dynoBoost.toFixed(2) + ' bar' : ''}`; }
+      drawDynoCanvas(document.getElementById('wsDyno'), sp); { const ro = document.getElementById('wsRpm'); if (ro) ro.textContent = `${Math.round(dynoRpm * spinOf(sp.engineId))} rpm${dynoBoost > 0.05 ? ' · ' + dynoBoost.toFixed(2) + ' bar' : ''}`; }
     }, 30);
   };
   host.querySelector('#wsTape')?.addEventListener('click', () => { if (engineOn) { engineOn = false; clearInterval(dynoTimer); dynoTimer = null; wot = false; pulling = false; dynoThr = 0.08; const a = getAudio(); if (a) a.stopPreview(); renderWorkshop(host, ctxApp); } openIdleTape(ctxApp, C.buildSpec(drawn(c))); });
+  wireMute(host.querySelector('#wsEngBtnSnd'), ctxApp);
   host.querySelector('#wsEngBtn')?.addEventListener('click', () => {
     engineOn = !engineOn;
     const aud = getAudio();

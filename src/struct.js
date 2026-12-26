@@ -53,7 +53,7 @@ export function initStruct(b) {
   const s = b.spec, m = HULL_MATS[s.hullMat] || HULL_MATS.teak, B = s.beam || 1.05, h = b.fb ? b.fb - (b.vd || 0) : DEPTH, share = s.skinShare > 0 ? Math.max(0.4, Math.min(0.9, s.skinShare)) : SHELL, rib = m.rib * (s.ribGap > 0 ? Math.max(0.4, Math.min(2, s.ribGap)) : 1);
   const t = s.deadrise > 0 || s.transom > 0 ? share * s.hullMass / (m.rho * skinArea(b.L, B, h, s)) : share * s.hullMass / (m.rho * b.L * (B + 2 * h) * 0.8); // skin thickness from the hull's weight
   const yb = h * h / (B + 2 * h), I = t * (B * yb * yb + 2 * (h * h * h / 12 + h * (h / 2 - yb) * (h / 2 - yb))), Z = I / Math.max(yb, h - yb); // open U section: bottom and two sides
-  const sh = shaftOf(s, b.Tpk), D = s.propDiameter, nb = s.propBlades || 3, ps = s.propS || 300e6, tf = s.propTf || 0.06;
+  const sh = shaftOf(s, b.bench && b.bench.c ? b.bench.top : b.Tpk), D = s.propDiameter, nb = s.propBlades || 3, ps = s.propS || 300e6, tf = s.propTf || 0.06;
   const Ip = s.propInertia || 0.02, kt = 79e9 * PI * sh.coreD ** 4 / 32 / s.shaftLength;
   const chord = 1.37 * D / nb, tr = tf * D, Zr = chord * tr * tr / 6; // blade area 0.7 of the disc, root thickness a share of the diameter
   const Mtot = s.hullMass + s.engineMass + s.driverMass + (b.mb || 0), wn = (f, z) => ({ w: Math.min(1 / DT, 2 * PI * f), z });

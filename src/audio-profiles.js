@@ -1,7 +1,8 @@
 // LONG/TAIL acoustic profiles, physical parameter mapping, mixer schema, and override persistence.
 // Pure ES module (zero DOM dependencies except guarded localStorage helpers) so Node tests and AudioWorklet can share it.
 
-import { cleanMods, coolKind, exhaustOf, recipeOf, voiced, whole } from './engine-mods.js';
+import { driveOf } from './propload.js';
+import { cleanMods, coolKind, exhaustOf, recipeOf, spinOf, voiced, whole } from './engine-mods.js';
 export const AUDIO_STORAGE_KEY = 'longtail.audio.v1';
 
 // ---------------------------------------------------------------- Layer definitions (10 causal stems)
@@ -650,14 +651,15 @@ export function resolveAcousticConfig(spec, overrides) {
   // Continuous boat & engine tuning sliders
   const kw = clamp(s.engineKw, 5, 1000, 100);
   const engMass = clamp(s.engineMass, 20, 600, 130);
-  const redline = clamp(s.redline, 1500, 14000, 6000);
-  const peakTorqueRpm = clamp(s.peakTorqueRpm, 800, redline * 0.98, redline * 0.68);
+  const spin = spinOf(engineId); // the crank's revs for each of the shaft's: everything here is the crank's
+  const redline = clamp(s.redline, 1500, 14000, 6000) * spin;
+  const peakTorqueRpm = clamp(s.peakTorqueRpm * spin, 800, redline * 0.98, redline * 0.68);
   const inertia = clamp(s.inertia, 0.02, 2.0, 0.2);
   const strength = clamp(s.strength, 0.8, 5.0, 1.8);
   const boostBar = clamp(s.boostBar, 0, 5, 0);
   const turboLag = clamp(s.turboLag, 0.05, 4.0, 0.8);
-  const spoolRpm = clamp(s.spoolRpm, 500, redline * 1.1, redline * 0.45);
-  const gearRatio = clamp(s.gearRatio, 0.4, 3.5, 1.0);
+  const spoolRpm = clamp(s.spoolRpm * spin, 500, redline * 1.1, redline * 0.45);
+  const gearRatio = clamp(s.gearRatio, 0.4, 3.5, 1.0) * spin;
   const propDiameter = clamp(s.propDiameter, 0.10, 0.60, 0.26);
   const propPitch = clamp(s.propPitch, 0.06, 1.0, 0.26);
   const shaftLength = clamp(s.shaftLength, 1.2, 7.0, 3.0);
@@ -711,11 +713,12 @@ export function resolveAcousticConfig(spec, overrides) {
     gearboxKind: gb.kind,
 
     // Real simulation spec numbers used by DSP
-    redline, peakTorqueRpm, inertia, strength,
+    redline, peakTorqueRpm, spin, inertia, strength,
     boostBar, turboLag, spoolRpm,
     gearRatio, propDiameter, propPitch, blades,
     shaftLength, shaftCd, hullLength, hullMass, beam,
     limiter,
+    propDrive: driveOf(s, gearRatio, propDiameter, propPitch, blades, shaftLength, redline, peakTorqueRpm, kw), // the bar and what is on the end of it, as the simulated engine feels them
 
     // Combustion
     pulseWidth: clamp(e.pulseWidth * (1.0 - camPeakiness * 0.12), 20, 130, e.pulseWidth),
@@ -775,7 +778,7 @@ export function resolveAcousticConfig(spec, overrides) {
     ...insidesOf(e, engineId, s.mods, isTurboActive), blockHz: clamp(850 / massScale, 500, 1300, 850), // pistons, pumps, gears, belts and the air going in
     coolingFan: e.coolingFan,
     gearMeshOrder: gb.meshOrder,
-    gearWhineGain: gb.whineGain * (Math.abs(gearRatio - 1) > 0.01 ? 1.0 : gb.kind === 'none' ? 0.0 : 0.45),
+    gearWhineGain: gb.whineGain * (Math.abs(gearRatio / spin - 1) > 0.01 ? 1.0 : gb.kind === 'none' ? 0.0 : 0.45),
     gearWhineMul: gb.whineFreqMul,
 
     // Hydro & Hull
@@ -796,7 +799,7 @@ export function resolveAcousticConfig(spec, overrides) {
     hullRing: clamp(hr.ring * (SHAKE[e.cyl] || (e.cyl > 12 ? 0.48 : e.cyl === 9 ? 0.66 : e.cyl === 7 ? 0.71 : 0.8)) * (oil ? 1.12 : 1) * lightHull * clamp(Math.pow(engMass / 130, 0.45), 0.5, 1.35, 1) * (hasStrip ? 1.45 : 1), 0, 2.5, 0.8),
     hullRingHz: hr.hz / hullScale * (hasStrip ? 1.06 : 1), hullRatios: hr.ratios, hullGains: hr.gains, hullTau: hr.tau * (hasStrip ? 1.35 : 1),
     hullBuzz: clamp(hr.buzz + 0.55 * wearHull + (hasStrip ? 0.14 : 0), 0, 1.5, 0), hullBuzzHz: hr.buzzHz,
-    shaftRing: sr.ring, shaftRingHz: sr.hz * Math.pow(3 / shaftLength, 0.8), shaftRatios: sr.ratios, shaftGains: sr.gains, shaftTau: sr.tau,
+    shaftRing: sr.ring, shaftRingHz: sr.hz * Math.pow(3 / shaftLength, 0.8), shaftRatios: sr.ratios, shaftGains: sr.gains, shaftTau: sr.tau > 0.03 ? sr.tau * 0.2 : sr.tau, /* the table is a shaft hung in the air. In the boat the metal ones turn in grease, held by their bearings, and ring a fifth as long: left as they were, every boat had a note like water in a metal bowl (the author, 25 Dec) */
     shaftWhirlHz: 60 * sh.whipFreqMul * Math.pow(3 / shaftLength, 1.15), wearShaft,
     propRing: prr.ring, propRingHz: prr.hz * Math.pow(0.26 / propDiameter, 0.9), propRingTau: prr.tau, propSlapHz: prr.slap * Math.pow(0.26 / propDiameter, 0.6),
     bladeUneven: clamp(prr.uneven + 0.45 * wearProp, 0, 0.8, 0.1), wearProp,

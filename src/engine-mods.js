@@ -14,12 +14,14 @@ import { cycleDeg, isDiesel } from './cycle.js';
 import { cost as pipeCost, describe, effect, hot, isMade, plan, read, sound, tidy, weight, write } from './pipework.js';
 
 /** cylinders, layout, bore mm, stroke mm, how it fires. kind: 4 four-stroke petrol, D diesel, 2 two-stroke, T two-stroke diesel, R rotary (src/cycle.js says what each letter burns and how often) (the "bore" is the rotor's width; there is no stroke). Sizes are invented to suit each engine. */
+/** race: built for nothing but power at the top, with the ports, pipes and carburettors to match (src/gasplan.js). spin: it has a gear of its own between the crank and the shaft, and the crank turns so many times as fast as the
+ *  shaft. Everywhere in the race an engine's revs are the shaft's; its sound, its test bench and its rev counter go by the crank (spinOf). */
 const R = (n, lay, bore, stroke, kind = '4', crank = 'even', more) => ({ n, lay, bore, stroke, kind, crank, ...more }); // blower: it has one built in, and cannot run without it
 export const RECIPES = {
   pump: R(1, 'inline', 95, 105, 'D'), tiller: R(1, 'inline', 68, 56, '2'), scooter: R(1, 'inline', 57, 58), twin: R(2, 'vee', 90, 80, '4', 'odd'), kei: R(3, 'inline', 68, 60), tractor: R(3, 'inline', 100, 110, 'D'),
-  two6: R(3, 'inline', 72, 62, '2'), taxi: R(4, 'inline', 86, 86), pickup: R(4, 'inline', 92, 94, 'D'), four: R(4, 'inline', 81, 77), rally: R(4, 'inline', 86, 86), moto: R(4, 'inline', 76, 55), boxer: R(4, 'flat', 92, 75),
+  two6: R(3, 'inline', 72, 62, '2', 'even', { race: true }), taxi: R(4, 'inline', 86, 86), pickup: R(4, 'inline', 92, 94, 'D'), four: R(4, 'inline', 81, 77), rally: R(4, 'inline', 86, 86), moto: R(4, 'inline', 76, 55), boxer: R(4, 'flat', 92, 75),
   rotary: R(2, 'rotor', 80, 0, 'R'), truck: R(6, 'inline', 108, 125, 'D'), six: R(6, 'inline', 86, 85), v6: R(6, 'vee', 89, 80), flat6: R(6, 'flat', 97, 81), bus: R(8, 'vee', 115, 130, 'D', 'cross'), v8: R(8, 'vee', 108, 108, '4', 'cross'),
-  banshee: R(6, 'inline', 108, 127, 'T', 'even', { blower: true }), v10: R(10, 'vee', 128, 140, 'D'), f1: R(10, 'vee', 95, 42), v12: R(12, 'vee', 92, 95),
+  banshee: R(6, 'inline', 108, 127, 'T', 'even', { blower: true }), v10: R(10, 'vee', 128, 140, 'D'), f1: R(10, 'vee', 95, 42, '4', 'even', { race: true, spin: 18 / 11 }), v12: R(12, 'vee', 92, 95),
 };
 export const MAX_FIRING = 24; // as many cylinders as the sound can fire at once, over every engine on the shaft
 const COUNTS = { 4: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16], D: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16], T: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16], 2: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12], R: [1, 2, 3, 4, 6, 8] };
@@ -48,6 +50,7 @@ export const SLOTS = [
     slide: O('Guillotine slides', 'Nothing in the way at full throttle, and no manners below it.', { tq: 1.03, pt: 1.11, rl: 1.02, kg: 2 }, [6000, 0.2], { kinds: '42R', v: { x: { intakeHonk: 1.95, intakeFreq: 1.42, intakeQ: 1.35 }, a: { intakeHonk: 0.25, camLope: 0.08 } } }) } },
   { k: 'exh', group: 'top', label: 'Exhaust', opts: {
     muff: O('Lorry silencer', 'The neighbours sent it.', { tq: 0.93, pt: 0.94, kg: 11 }, [400, 0.01], { v: { x: { pipeLen: 1.35, bodyBright: 0.5, raspGain: 0.35, exhCrackle: 0.1, exhaustGain: 0.72, overrunPop: 0.25, megaphoneFreq: 0.6, waveSteep: 0.5 }, a: { pipeDamp: 0.16 } } }),
+    none: O('No exhaust', 'Nothing. Just holes. A turbo keeps the pipes that feed it.', { tq: 0.92, pt: 1.06, kg: -9 }, [0, 0], { v: { x: { runnerA: 0.3, runnerB: 0.3, pipeLen: 0.35, pipeRefl: 0.25, exhCrackle: 1.9, raspGain: 1.5, exhaustGain: 1.15, bodyBright: 1.25, waveSteep: 1.3, overrunPop: 0.2, megaphoneFreq: 1.3 } } }),
     stub: O('Open stubs', 'A hand\'s width of pipe, then the river.', { tq: 0.98, pt: 1.04, kg: -6 }, [300, 0.01], { v: { x: { runnerA: 0.45, runnerB: 0.45, pipeLen: 0.42, pipeRefl: 0.6, exhCrackle: 1.7, raspGain: 1.35, exhaustGain: 1.1, bodyBright: 1.15, waveSteep: 1.2 } } }),
     tubes: O('Long tubes', 'Big torque, low note.', { tq: 1.05, pt: 0.93, kg: 5 }, [1500, 0.05], { v: { x: { runnerA: 1.4, runnerB: 1.4, pipeLen: 1.3, megaphoneFreq: 0.8, subWeight: 1.15 } } }),
     tuned: O('Equal-length race pipes', 'Every pipe the same length to the millimetre. One clean note.', { tq: 1.05, pt: 1.06, kg: 2 }, [5000, 0.16], { v: { x: { headerSpread: 0.1, pipeRefl: 1.2, bodyBright: 1.1, exhaustGain: 1.04 }, a: { harmonicSmooth: 0.14 }, sameRunner: true } }),
@@ -140,11 +143,13 @@ export function choices(id, k, mods) {
   if (k === 'lay') return r.kind === 'R' ? [] : Object.keys(LAYOUTS).filter((l) => LAYOUTS[l].fits(n));
   if (k === 'bore') return BORES; if (k === 'stroke') return r.kind === 'R' ? [] : STROKES;
   const s = SLOT[k]; if (!s || !slotFits(s, r.kind)) return []; if (k === 'crank' && n < 2) return []; if (s.cool && s.cool !== (coolKind(id, m) ? 'a' : 'w')) return [];
-  return Object.keys(s.opts).filter((o) => fits(s.opts[o], r.kind));
+  return Object.keys(s.opts).filter((o) => fits(s.opts[o], r.kind) && !(o === 'chamber' && r.race)); // the triple comes with its expansion chambers
 }
 /** A hand-made exhaust, as if it were a piece in the shop: { name, note, fx, v }. Everything else in the slot is in the list above. */
 const madeOpt = (v, w, boosted) => { const d = read(v, w), e = effect(d, w, boosted); return { name: describe(d), note: 'Made by hand, by you.', fx: { tq: e.tq, pt: e.pt, kgs: e.kgs, lag: e.lag, spool: e.spool }, v: sound(d, w) }; };
 const optAt = (k, v, w, boosted) => (k === 'exh' && isMade(v) ? madeOpt(v, w, boosted) : SLOT[k].opts[v]);
+/** How far the exhaust and the intake together move the place where the engine pulls hardest, as the shop reckons it: a multiplier. For src/dyno.js, which works that out from the pipes themselves and must not have it twice. */
+export function pipesMove(id, mods, boosted) { const m = cleanMods(id, mods); if (!m) return 1; const w = whole(id, m); return ['exh', 'intake'].reduce((x, k) => x * ((m[k] !== undefined && optAt(k, m[k], w, boosted).fx.pt) || 1), 1); }
 /** The exhaust on this engine as a design to work on: the hand-made one she has, or the one from the shop drawn out. */
 export function exhaustOf(id, mods) { const w = whole(id, mods), v = w.exh; return { d: (isMade(v) && read(v, w)) || plan(v, w), w, made: isMade(v) }; }
 export { effect as exhaustEffect, isMade, plan as exhaustPlan, weight as exhaustWeight, write as writeExhaust };
@@ -159,10 +164,11 @@ export function cleanMods(id, m) {
 }
 export const at = (id, m, k) => (m && m[k] !== undefined ? m[k] : stockAt(id, k, m));
 /** The engine as it now is: cylinders in each engine, how many engines, layout, sizes in mm, swept volume in cc. */
+export const spinOf = (id) => { const r = recipeOf(id); return (r && r.spin) || 1; };
 export function whole(id, mods) {
   const r = recipeOf(id), m = cleanMods(id, mods) || {}, bore = r.bore * (1 + (m.bore || 0) / 100), stroke = r.stroke * (1 + (m.stroke || 0) / 100), n = m.n || r.n, pair = m.pair || 1;
   const each = r.kind === 'R' ? 654 * bore / 80 : Math.PI / 4 * bore * bore * stroke / 1000;
-  return { n, pair, total: n * pair, lay: r.kind === 'R' ? 'rotor' : at(id, m, 'lay'), crank: at(id, m, 'crank'), bore, stroke, each, cc: each * n * pair, kind: r.kind, blower: !!r.blower, fuel: m.fuel || '', exh: m.exh || '', intake: m.intake || '', mat: m.mat || '' };
+  return { n, pair, total: n * pair, lay: r.kind === 'R' ? 'rotor' : at(id, m, 'lay'), crank: at(id, m, 'crank'), bore, stroke, each, cc: each * n * pair, kind: r.kind, blower: !!r.blower, race: !!r.race, fuel: m.fuel || '', exh: m.exh || '', intake: m.intake || '', mat: m.mat || '' };
 }
 
 // ---- the numbers
@@ -193,7 +199,7 @@ export const AIR = { tiller: 2, scooter: 2, twin: 2, flat6: 2, two6: 1 };
 export const COOL_NAMES = ['Water-cooled', 'Air-cooled, bare fins', 'Air-cooled, fan and cowl'];
 export const coolKind = (id, mods) => { const r = recipeOf(id); return !r ? 0 : r.kind !== 'R' && at(id, mods, 'lay') === 'radial' ? 1 : AIR[id] || 0; };
 /** What the pieces that were already here do to heat. g: how hot it burns (the exhaust, flat out). u: how well the engine it came with sheds heat. Only the directions are real. */
-const HEAT_FX = { 'cam:lunatic': { g: 1.03 }, 'head:side': { g: 1.08 }, 'head:multi': { g: 0.98 }, 'exh:muff': { g: 1.06 }, 'exh:stub': { g: 0.97 }, 'fuel:gas': { g: 0.93 }, 'fuel:moon': { g: 1.03 }, 'fuel:meth': { g: 0.82 },
+const HEAT_FX = { 'cam:lunatic': { g: 1.03 }, 'head:side': { g: 1.08 }, 'head:multi': { g: 0.98 }, 'exh:muff': { g: 1.06 }, 'exh:stub': { g: 0.97 }, 'exh:none': { g: 0.96 }, 'fuel:gas': { g: 0.93 }, 'fuel:moon': { g: 1.03 }, 'fuel:meth': { g: 0.82 },
   'fuel:nitro': { g: 1.08 }, 'fuel:castor': { g: 0.97 }, 'fuel:fryer': { g: 1.04 }, 'fuel:propane': { g: 1.07 }, 'fuel:soot': { g: 1.15 }, 'spark:early': { g: 1.1 }, 'spark:twin': { g: 0.97 }, 'spark:anti': { g: 1.12 }, 'spark:rail': { g: 0.97 },
   'pist:low': { g: 0.98 }, 'pist:high': { g: 1.02 }, 'pist:dome': { g: 1.05 }, 'mat:ship': { u: 0.96 }, 'mat:alloy': { u: 1.06 }, 'mat:billet': { u: 1.04 }, 'mat:mag': { u: 1.08 } };
 export const heatFx = (k, v) => HEAT_FX[k + ':' + v] || null;

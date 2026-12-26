@@ -1,9 +1,10 @@
 // Unified LONG/TAIL mockup shell controller (Pass A + B + C).
 import { openRadio, startRadio } from './radio.js';
-import { applyVolumes, rivalToo, setRival, setSimulated, simulated, timeRival, tryVolume, vols, wireVolume } from './volume.js';
+import { applyVolumes, muted, rivalToo, setRival, setSimulated, simulated, timeRival, tryVolume, vols, wireVolume } from './volume.js';
 import * as C from '../src/career.js';
 import { mayRace } from './shakedown.js';
 import * as CH from '../src/champ.js';
+import { DRIVE } from '../src/dyno.js'; DRIVE.soon = true; /* the screens may draw an engine before it has been run; a race never does */
 import * as RV from '../src/river.js';
 import * as G from '../fishing/src/game.js';
 import * as LINK from '../fishing/src/link.js';
@@ -15,6 +16,7 @@ import { initOnlineUI } from '../src/mpui.js';
 import { createRace, DEG } from '../src/sim.js';
 import { confirmAdvanceDay, renderPier, stopPierLoop, triggerPassingBoat } from './pier.js';
 import { lowPicture, setLowPicture } from './sharp.js';
+import { setSmoke, smokeOn } from '../src/riversmoke.js';
 import { after, careerAt, clockOn, freeAt, hm, setClock, stamp } from './clock.js';
 import { renderWorkshop, stopWorkshopLoop } from './workshop.js';
 import { openTeamProfile, renderBracket, setBracketState, openEntryConfirmModal } from './bracket.js';
@@ -31,7 +33,7 @@ import { renderGarage, stopGarageLoop, garageSetSpec, garageBench, garageRiver, 
 import { readChallenge } from './challenge.js';
 
 const state = createRealState();
-const MENU = { on: /^#(\/)?menu$/.test(location.hash) };
+const MENU = { on: /^#(\/)?(menu|quick|cup)$/.test(location.hash) }; /* quick play and the tournament belong to the front page: opened again there, the game starts at the front page and the career stays shut */
 const PHONE = document.documentElement.classList.contains('phone'); let PH = null; // on a phone the same game is drawn by mockups/phone/; PH is that shell once it has loaded
 
 let scenery = null;
@@ -42,7 +44,7 @@ let jTab = 'fish'; // 'fish' | 'records' | 'log'
 let jFilter = 'all', jFind = '', jShown = 48;
 
 const scened = import('../src/scenery.js').then((m) => { scenery = m; if (!PHONE && curNav === 'pier') renderPier(document.getElementById('vPier'), ctxApp); }).catch(() => {});
-import('../src/audio.js').then((m) => { audio = m.createAudio(); applyVolumes(audio); setTimeout(timeRival, 5000, ctxApp); if (PHONE) { try { audio.setMuted(localStorage.getItem('longtail.mute') === '1'); } catch (e) { /* the sound is on */ } } }).catch(() => {});
+import('../src/audio.js').then((m) => { audio = m.createAudio(); applyVolumes(audio); setTimeout(timeRival, 5000, ctxApp); audio.setMuted(muted()); }).catch(() => {});
 
 (async () => {
   try {
@@ -305,6 +307,10 @@ function openSettings() {
         <input type="checkbox" id="stLow" ${lowPicture() ? 'checked' : ''}>
         <span><b>Low resolution</b>: the old, chunkier picture, for a phone or PC that stutters. Remembered on this device; a race takes it up from the next one.</span>
       </label>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;margin-top:6px">
+        <input type="checkbox" id="stSmk" ${smokeOn() ? 'checked' : ''}>
+        <span><b>Real smoke and flames</b>: worked out as hot gas in moving air. Only a picture: no race goes differently. If races stutter, turn it off. Remembered on this device.</span>
+      </label>
     </div>
     <div class="panel" style="padding:8px">
       <h3>SOUND</h3>
@@ -350,6 +356,7 @@ function openSettings() {
   document.getElementById('stStruct').onchange = (e) => { state.c.structural = e.target.checked; save(); toast(`Structural failure ${e.target.checked ? 'ON' : 'OFF'}.`); };
   document.getElementById('stHeat').onchange = (e) => { state.c.heat = e.target.checked; save(); toast(`Engine heat ${e.target.checked ? 'ON' : 'OFF'}.`); };
   document.getElementById('stClock').onchange = (e) => { setClock(e.target.checked); refreshHeader(); if (curNav === 'pier') renderPier(document.getElementById('vPier'), ctxApp); else if (curNav === 'workshop') renderWorkshop(document.getElementById('vWorkshop'), ctxApp); else if (curNav === 'garage') go('garage'); toast(e.target.checked ? `Test runs take half an hour each. It is ${hm(state.fish.hour)}.` : 'Test runs take no time.'); };
+  document.getElementById('stSmk').onchange = (e) => { setSmoke(e.target.checked); toast(`Real smoke: ${e.target.checked ? 'on' : 'off'}.`); };
   document.getElementById('stLow').onchange = (e) => { setLowPicture(e.target.checked); toast(`Picture: ${e.target.checked ? 'low' : 'full'} resolution.`); };
   wireVolume(document.getElementById('stEngV'), 'engine', ctxApp);
   wireVolume(document.getElementById('stAmbV'), 'river', ctxApp);

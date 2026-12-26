@@ -6,14 +6,15 @@ import * as W from '../src/pipework.js';
 import { heatHolds } from '../src/heat.js';
 import { isDiesel } from '../src/cycle.js';
 import { buildBoat, torqueNA } from '../src/sim.js';
+import { tell as onCurve } from '../src/dyno.js';
 import { EnginePic } from './enginepic.js';
 import { copyText } from './slips.js';
 import { baht, esc } from './state.js';
 
 const KEY = 'longtail.exhausts', TABS = [['s', 'SHELF'], ['o', 'PIPES'], ['h', 'HEADERS'], ['j', 'JOINING'], ['f', 'LOOKS']], clamp = (x, a, b) => Math.max(a, Math.min(b, x)), copy = (o) => JSON.parse(JSON.stringify(o)), deg = (x, y) => Math.atan2(x, -y) * 180 / Math.PI;
-const SHOP = [['', 'As it came'], ['stub', 'Open stubs'], ['tubes', 'Long tubes'], ['tuned', 'Race pipes'], ['mega', 'Megaphones'], ['horn', 'Temple horns'], ['muff', 'Lorry silencer'], ['chamber', 'Expansion chambers']];
+const SHOP = [['', 'As it came'], ['none', 'No exhaust'], ['stub', 'Open stubs'], ['tubes', 'Long tubes'], ['tuned', 'Race pipes'], ['mega', 'Megaphones'], ['horn', 'Temple horns'], ['muff', 'Lorry silencer'], ['chamber', 'Expansion chambers']];
 const shelf = () => { try { const L = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(L) ? L.filter((x) => x && W.isMade(x.v) && typeof x.n === 'string').slice(0, 24) : []; } catch (e) { return []; } }, keep = (L) => { try { localStorage.setItem(KEY, JSON.stringify(L.slice(0, 24))); } catch (e) { /* no room: they last until the page is closed */ } };
-let F = null, left = null; // the bench in use; and the one you walked away from
+let F = null, left = null; onCurve(() => { if (F && F.el && F.el.isConnected && F.spec) { F.wasP = null; curves(); } }); // the bench in use; and the one you walked away from
 
 /** o: the engine builder's own order (enginebuild.js). acts: set(mods) puts the exhaust on; quiet() stops the engine running behind; audio() the game's sound; app the screen it was opened from. */
 export function openFabricator(o, acts) {
@@ -40,7 +41,7 @@ function undo() { const b = F.back.pop(); if (!b) return; Object.assign(F, b); f
 const fitSel = () => { const n = F.tab === 'h' ? F.d.h.length : F.d.o.length; F.sel = F.sel.filter((i) => i < n); if (!F.sel.length) F.sel = Array.from({ length: n }, (_, i) => i); };
 /** Everything that has to follow a change: the numbers now, the picture as soon as it can be put together. */
 function worked(first) {
-  const { o } = F, mods = modsNow(); F.spec = o.specWith(mods); F.look = F.touched || W.isMade(F.from) ? F.spec : o.specWith(M.cleanMods(o.id, Object.assign({}, o.mods, { exh: W.write(F.d) }))); /* one from the shop is drawn as pipes that can be taken hold of */ if (first) { F.was = F.spec; F.wasD = copy(F.d); } F.boat = null; stats(mods); curves(); if (F.on) { const a = F.acts.audio && F.acts.audio(); if (a) a.updatePreview(null, F.spec); }
+  const { o } = F, mods = modsNow(); F.spec = o.specWith(mods); F.look = F.touched || F.from === 'none' || W.isMade(F.from) ? F.spec : o.specWith(M.cleanMods(o.id, Object.assign({}, o.mods, { exh: W.write(F.d) }))); /* one from the shop is drawn as pipes that can be taken hold of */ if (first) { F.was = F.spec; F.wasD = copy(F.d); } F.boat = null; stats(mods); curves(); if (F.on) { const a = F.acts.audio && F.acts.audio(); if (a) a.updatePreview(null, F.spec); }
   const u = F.el.querySelector('[data-f=undo]'); u.disabled = !F.back.length;
 }
 /** A thing done to the exhaust. again: it is still the same movement of the hand, and undone with it. */
@@ -78,9 +79,9 @@ function panel() {
   const metal = (on, key) => chips(W.METALS.map((m, i) => chip(on(i), `data-metal="${key}:${i}"`, m.name, m.note)).join(''));
   if (tab === 'o') { const p = d.o[F.sel[0]], one = (k) => F.sel.every((i) => d.o[i][k] === p[k]);
     h = block('WHICH PIPE', picker(d.o.length, 'Pipe') || '<div class="fab-row" style="align-items:center"><span class="mut sec-txt" style="flex:1">There is only the one.</span><button class="mini ghost eb-chip" data-ftab="j">MORE PIPES</button></div>', F.sel.length > 1 ? 'they move together' : '') + block('WHERE IT GOES', ['rise', 'dir', 'kink', 'run', 'dia'].map(dialRow).join(''), top('rise') < dial('rise').max ? `${d.o.length} pipes: up to ${dial('rise').say(top('rise'))} each. Fewer can be taller` : '')
-      + block('THE END OF IT', chips(W.TIPS.map((t, i) => chip(one('tip') && p.tip === i, `data-tip="${i}"`, t.name)).join('')) + dialRow('size'))
+      + block('THE END OF IT', chips(W.TIPS.map((t, i) => chip(one('tip') && p.tip === i, `data-tip="${i}"`, t.name, t.note)).join('')) + (one('tip') && W.TIPS[p.tip].note ? `<div class="mut sec-txt">${esc(W.TIPS[p.tip].note)}</div>` : '') + dialRow('size'))
       + (d.o.length > 1 ? block('ALL OF THEM AT ONCE', chips([['up', 'STAIRS UP'], ['down', 'STAIRS DOWN'], ['crown', 'CROWN'], ['fan', 'FAN'], ['mix', 'ALL DIFFERENT ENDS'], ['same', 'ALL LIKE THIS ONE']].map(([k, l]) => `<button class="mini ghost eb-chip" data-shape="${k}">${l}</button>`).join(''))) : ''); }
-  else if (tab === 's') h = block('START FROM', chips(SHOP.filter(([k]) => k !== 'chamber' || F.w.kind === '2').map(([k, l]) => chip(!F.touched && F.from === k, `data-shop="${k}"`, l, k ? 'From the shop, exactly as it is sold. Change anything and it is yours' : 'The one the engine came with')).join(''))) + shelfHtml();
+  else if (tab === 's') h = block('START FROM', chips(SHOP.filter(([k]) => k !== 'chamber' || (F.w.kind === '2' && !F.w.race)).map(([k, l]) => chip(!F.touched && F.from === k, `data-shop="${k}"`, l, k ? 'From the shop, exactly as it is sold. Change anything and it is yours' : 'The one the engine came with')).join(''))) + shelfHtml();
   else if (tab === 'h') { const p = d.h[F.sel[0]]; h = block('WHICH HEADER', picker(d.h.length, 'Header') || '<span class="mut sec-txt">One cylinder, one header.</span>', F.sel.length > 1 ? 'they move together' : '') + block('SHAPE', ['len', 'dia', 'bend'].map(dialRow).join('') + (d.h.length > 1 ? chips('<button class="mini ghost eb-chip" data-shape="same">ALL LIKE THIS ONE</button>') : '')) + block('METAL', metal((i) => F.sel.every((q) => d.h[q].mat === i), 'h') + `<div class="mut sec-txt">${esc(W.METALS[p.mat].note)}</div>`)
       + `<div class="mut sec-txt fab-note">Long and thin pulls low down. Short and wide pulls high up. Where headers join, equal lengths help each other${F.spec.boostBar > 0 ? '; with a turbo in the way they matter much less, and big ones are slow to fill' : ''}.</div>`; }
   else if (tab === 'j') { const n = W.groups(d.join, F.w).length, most = Math.max(1, Math.min(4, Math.floor(W.MAX_OUT / n)));

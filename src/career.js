@@ -48,7 +48,7 @@ export const ENGINES = {
   two6: { name: 'Two-stroke triple', price: 38000, engineKw: 120, engineMass: 66, redline: 9500, peakTorqueRpm: 8200, inertia: 0.05, strength: 1.1, diesel: false, gov: false, note: 'All its power lives in the last thousand rpm.' },
   v6: { name: 'Minivan V6', price: 30000, engineKw: 160, engineMass: 165, redline: 6600, peakTorqueRpm: 4600, inertia: 0.2, strength: 1.9, diesel: false, gov: true, note: 'Smooth, sensible, governed. The family choice.' },
   v10: { name: 'Lorry V10 diesel', price: 85000, engineKw: 330, engineMass: 480, redline: 3000, peakTorqueRpm: 1700, inertia: 1.0, strength: 3.8, diesel: true, gov: true, note: 'Nearly half a tonne. The strongest block in the shop.' },
-  f1: { name: 'Three-litre race V10', price: 400000, engineKw: 560, engineMass: 98, redline: 11000, peakTorqueRpm: 9200, inertia: 0.05, strength: 1.4, diesel: false, gov: true, note: 'Ninety-eight kilograms. Nobody will say where it came from.' },
+  f1: { name: 'Three-litre race V10', price: 400000, engineKw: 560, engineMass: 98, redline: 11000, peakTorqueRpm: 9200, inertia: 0.05, strength: 1.4, diesel: false, gov: true, note: 'Ninety-eight kilograms. Turns 18,000, geared down to 11,000 at the shaft. Nobody will say where it came from.' },
   flat6: { name: 'Air-cooled flat six', price: 90000, engineKw: 240, engineMass: 168, redline: 7800, peakTorqueRpm: 5800, inertia: 0.18, strength: 1.7, diesel: false, gov: false, note: 'Low, light and howling.' },
   bus: { name: 'Bus eight diesel', price: 48000, engineKw: 225, engineMass: 420, redline: 3200, peakTorqueRpm: 1800, inertia: 0.8, strength: 3.6, diesel: true, gov: true, note: 'Four hundred kilograms. Wants overdrive gearing to reach any speed, and takes any boost.' },
   v12: { name: 'Marine V12', price: 260000, engineKw: 480, engineMass: 380, redline: 6500, peakTorqueRpm: 4500, inertia: 0.4, strength: 2.4, diesel: false, gov: true, note: 'Out of a patrol boat. Nobody asked which one.' },
@@ -365,6 +365,14 @@ export function ferryDay(c) { c.money += 800; c.day++; c.log.push(`Day ${c.day}.
 
 /** Count a ladder or undercard race for rival i: [races, races won]. Only a count; nothing in the game reads it back but the drivers' book. */
 export function ladNote(c, i, won) { c.lad = c.lad && typeof c.lad === 'object' ? c.lad : {}; const L = Array.isArray(c.lad[i]) ? c.lad[i] : (c.lad[i] = [0, 0]); L[0]++; if (won) L[1]++; }
+/** What the mechanic finds in a dead engine, in a line: the true cause and what would have stopped it. '' if it was not blown. The other teams are told the same (src/champ.js: postMortem). */
+export function whyBlown(boat) {
+  if (!boat || !boat.blown) return ''; if (/COOKED|SEIZED/.test(String(boat.status || ''))) return 'The mechanic says: it overheated. It wants more cooling, or less asked of it.';
+  const s = boat.spec, over = Math.round(((1 + 0.85 * (s.boostBar || 0)) / s.strength - 1) * 100), [why, much] = [['boost', boat.dmgBoost || 0], ['revs', boat.dmgRev || 0], ['wear', boat.dmgWear || 0]].sort((a, b) => b[1] - a[1])[0];
+  if (much <= 0.2) return 'The mechanic says: it was nearly worn out before the start. Mending the wear would have saved it.';
+  if (why === 'boost') return s.boostBar > 0 && over > 0 ? `The mechanic says: too much turbo. It makes ${over}% more shove than the block can hold. A smaller turbo, or a stronger block (studs, forged internals).` : 'The mechanic says: more shove than the block can hold. A stronger block would take it (studs, forged internals).';
+  return why === 'revs' ? `The mechanic says: it went over the red line. ${s.limiter ? 'The propeller came out of the water, and it ran away faster than the limiter could catch it.' : 'A rev limiter would have caught it.'}` : 'The mechanic says: worn out, from being held flat out near the red line.';
+}
 /** Book the result of a finished race into the career. Returns the lines for the result sheet. */
 export function settle(c, i, race, bet, daily) {
   const R = daily || rivalAt(c, i), res = race.result, me = race.boats[0], won = res.winner === 0, d = DRIVERS[c.driver], lines = [];
@@ -376,7 +384,7 @@ export function settle(c, i, race, bet, daily) {
   if (bet) { delta += won ? bet : -bet; lines.push(`Side bet with ${R.name} ${won ? '+' : '-'}${bet.toLocaleString()}`); }
   const water = wreckWater(me); c.engDmg[c.engine] = me.blown ? 1 : Math.min(0.99, me.dmg + water); if (me.crashed) c.hullBroken = true;
   if (water) lines.push(`The engine went into the river turning: +${(water * 100).toFixed(0)}% wear`);
-  if (me.blown) lines.push(`The engine is scrap until rebuilt: ${engineRepairCost(c).toLocaleString()} baht`); else if (c.engDmg[c.engine] > 0.02) lines.push(`Engine wear ${(c.engDmg[c.engine] * 100).toFixed(0)}% (mend for ${engineRepairCost(c).toLocaleString()}, or race it hurt)`);
+  if (me.blown) lines.push(`The engine is scrap until rebuilt: ${engineRepairCost(c).toLocaleString()} baht`, whyBlown(me)); else if (c.engDmg[c.engine] > 0.02) lines.push(`Engine wear ${(c.engDmg[c.engine] * 100).toFixed(0)}% (mend for ${engineRepairCost(c).toLocaleString()}, or race it hurt)`);
   if (me.crashed) lines.push(`The hull is wrecked (${me.status.toLowerCase()}): ${hullRepairCost(c).toLocaleString()} baht to mend`);
   const stc = res.boats[0].struct;
   if (stc) { // what the race did to the hull, the shaft and the prop is carried forward, like engine wear

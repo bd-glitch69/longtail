@@ -1,4 +1,4 @@
-// How much of this device a race's engine sound takes: the dearest engine there is, simulated, and a rival's beside it, worked out as fast as it will go on a thread of its own, as in the game.
+// How much of this device a race's engine sound takes: the dearest engine there is in the shop, the V12, simulated (one built in the workshop can be more than twice the work: effort in src/gasplan.js, and room in mockups/volume.js), and a rival's beside it, worked out as fast as it will go on a thread of its own, as in the game.
 // Asked for by mockups/phone/soundtest.js; and by mockups/volume.js, with a 2, to have the rival's simulated as well. Answers { done } from 0 to 1 as it goes, and then { share }: seconds of work for each second of sound. Times only; no sound is made.
 import { BoatAudioDSP } from './audio-dsp.js'; import { resolveAcousticConfig } from './audio-profiles.js'; import { withGas } from './gasplan.js'; import { ENGINES } from './career.js';
 const SR = 48000, N = 1024, WARM = 700, LONG = 2600; // ms: a phone takes a moment to get up to speed, and that is not counted

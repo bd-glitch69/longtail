@@ -1,7 +1,7 @@
 // The free-build garage, in the shell: fit any part in the game, move any number, paint it, save it, run it. No money, and nothing here touches the career.
 // The rules for fitting a part are the old garage's (src/main.js: fitPart, fitExtra), kept the same so that a boat built on either screen is the same boat.
 // The boat on the bench is kept in `longtail.v1`, the key the old garage uses, so the two screens share one bench.
-import { createRace, buildBoat, torqueNA, propLoad, DEG } from '../src/sim.js';
+import { createRace, buildBoat, torqueNA, holds, propLoad, DEG } from '../src/sim.js';
 import { blank, DISTANCES, PRESETS, PARAMS, cleanLivery, liveryEditor, liveryInput, HAIR_NAMES, FANCIES, PATTERN_NAMES } from '../src/presets.js';
 import { inferEngineId, inferTurboId } from '../src/audio-profiles.js';
 import { buildSpec, TABLES, EXTRAS, GEARBOXES, barn } from '../src/career.js';
@@ -14,6 +14,7 @@ import { cleanMods, recipeOf, shape } from '../src/engine-mods.js';
 import { off, onto, loadOnto } from '../src/hullwork.js';
 import { openHullShop } from './hullshop.js';
 import { openIdleTape } from './idletape.js';
+import { wireMute } from './volume.js';
 import { builderHtml, hushBuilder, stopBuilder, wireBuilder } from './enginebuild.js';
 import { esc } from './state.js';
 import { copyText, fromBench, openCompare, runWith, tuneText } from './slips.js';
@@ -92,7 +93,7 @@ function stepEngine() {
     if (DY.rpm < 850) Te += Math.min(b.Tpk * 0.6, (850 - DY.rpm) * 0.4);
     const qProp = loaded ? propLoad(s, DY.rpm, va, DY_PL).Q * 0.62 : 0;
     DY.rpm = Math.max(550, Math.min(s.redline * 1.15, DY.rpm + (Te - qProp) / Math.max(0.03, s.inertia) * dt * 60 / (Math.PI * 2)));
-    lastLoad = Math.min(1.5, qProp / Math.max(1, tNA * (1 + 0.85 * DY.boost))); lastQ = Te; lastCut = cut; over = Math.max(0, tGross / Math.max(1, b.Tpk * s.strength));
+    lastLoad = Math.min(1.5, qProp / Math.max(1, tNA * (1 + 0.85 * DY.boost))); lastQ = Te; lastCut = cut; over = Math.max(0, tGross / Math.max(1, holds(b)));
   }
   if (DY.audio) DY.audio.updatePreview(river ? out.tel() : { rpm: DY.rpm, throttle: DY.thr, boost: s.boostBar > 0 ? DY.boost / s.boostBar : 0, load: lastLoad, torque: lastQ, speed: DY.pulling ? 18 : 0, immersion: DY.pulling ? 0.92 : 0, wetLen: 0, shaftDrag: 0, dmg: 0, overboost: over, cut: lastCut, launched: DY.pulling, blown: false, stalled: false, crashed: false, slow: 1 }, s);
   setDynoLive(true, DY.rpm, DY.boost); const cv = document.getElementById('gDyno'); if (cv && cv.isConnected) drawDynoCanvas(cv, s); else stopEngine();
@@ -289,7 +290,7 @@ export function renderGarage(host, ctxApp) {
   q('#gWind').oninput = (e) => { S.wind = +e.target.value; q('#gWindV').textContent = S.wind + ' m/s'; saveBench(); };
   if (q('#gClock')) q('#gClock').onchange = (e) => { if (e.target.value) setFree(until(freeAt(), +e.target.value)); redraw(); };
   if (q('#gHour')) q('#gHour').onchange = (e) => { S.hour = +e.target.value; saveBench(); };
-  q('#gEng').onclick = () => { if (DY.on) stopEngine(true); else startEngine(ctxApp.getAudio()); redraw(); };
+  wireMute(q('#gEngSnd'), ctxApp); q('#gEng').onclick = () => { if (DY.on) stopEngine(true); else startEngine(ctxApp.getAudio()); redraw(); };
   { const rv = q('#gRev'), up = () => { DY.wot = false; }; rv.onpointerdown = (e) => { e.preventDefault(); DY.pulling = false; DY.wot = true; }; rv.onpointerup = rv.onpointerleave = rv.onpointercancel = up; }
   q('#gPull').onclick = (e) => { if (!DY.on) return; DY.pulling = !DY.pulling; DY.pullT = 0; DY.rpm = 900; DY.boost = 0; DY.wot = false; e.currentTarget.classList.toggle('on', DY.pulling); e.currentTarget.textContent = DY.pulling ? 'PULLING…' : 'DYNO PULL'; };
   q('#gTape').onclick = () => { stopEngine(); redraw(); openIdleTape(ctxApp, S.spec); };

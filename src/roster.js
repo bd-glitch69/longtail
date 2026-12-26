@@ -1,0 +1,53 @@
+// THE SIXTEEN: the drivers of QUICK PLAY and the TOURNAMENT, each with a finished boat. No money, no workshop, no wear: pick one and race.
+// Data only, and the few lines that turn it into a boat. Every boat is made of the game's own parts (src/career.js, src/engine-mods.js, src/hullwork.js), so the race treats it like any other.
+// The set-ups (tune) were found by racing: tools/rostertune.mjs. How quick each boat is with its engine turned up or down (src/rostertimes.js) was timed by tools/rostertimes.mjs. The career never reads any of this.
+import { buildSpec, clampTune, newCareer } from './career.js';
+import { onto, write } from './hullwork.js';
+import { TUNED } from './rostertunes.js';
+
+export const KINDS = { cool: 'COOL', weird: 'WEIRD', wacky: 'WACKY', bizarre: 'BIZARRE' };
+// kit: hull, engine, turbo, shaft, gearbox, prop. drv: kilograms, skill, recklessness, steadiness, care. hull: made to measure, in the steps of the hull shop's dials.
+// more.turned: how much of its engine she is raced with as she comes.
+const D = (id, kind, name, boat, what, say, kit, more, drv, look) => ({ id, kind, name, boat, what, say, kit, more, drv, look });
+export const ROSTER = [
+  D('fon', 'cool', 'Miss Fon', 'Pink Mosquito', 'A screaming little four on a lacquered needle', 'Try to keep up. I have a salon appointment at six.', ['needle', 'four', 'none', 'faired', 'direct', 'cleaver'], { limiter: true, strip: true, mods: { cam: 'road', head: 'multi', intake: 'stacks', exh: 'mega' } }, [50, 0.88, 0.45, 0.85, 0.7],
+    { hull: '#ff2e93', stripe: '#19e3ff', trim: '#ffe14a', engine: '#c9d2dc', helmet: '#19e3ff', hairStyle: 'ponytail', hairLen: 1.1, hairCol: '#1a1016', pattern: 'swallow', garlands: 6 }),
+  D('anan', 'cool', 'Khun Anan', 'The Black Naga', 'An air-cooled flat six, black lacquer and gold leaf', 'I have won this three times. I am being polite.', ['racer', 'flat6', 'none', 'faired', 'direct', 'cleaver'], { limiter: true, studs: true, mods: { exh: 'tuned', intake: 'stacks' } }, [70, 0.95, 0.35, 0.9, 0.5],
+    { hull: '#15161c', stripe: '#e9b44c', trim: '#c4271f', engine: '#e9b44c', helmet: '#15161c', pattern: 'scales', bow: 'naga', garlands: 7 }),
+  D('ghost', 'cool', 'The Ghost of Bang Sai', 'Nobody Aboard', 'A straight six on methanol. It burns blue', '...', ['kingfisher', 'six', 'none', 'carbon', 'direct', 'cleaver'], { limiter: true, studs: true, mods: { fuel: 'meth', exh: 'stub' } }, [60, 0.96, 0.6, 0.8, 0.3],
+    { hull: '#e8eef4', stripe: '#8fd3ff', trim: '#5b6b8c', engine: '#5b6b8c', helmet: '#f7fbff', hairStyle: 'mane', hairLen: 1.7, hairCol: '#f7fbff', noHelmet: true, skin: '#d9e6ef', pattern: 'waves', charm: 'lamp', garlands: 3 }),
+  D('ploy', 'cool', 'Nong Ploy', 'Comet', 'A superbike engine, an aluminium dart and two metres of hair', 'If you can read this, you are behind my hair.', ['dart', 'moto', 'none', 'carbon', 'direct', 'mini'], { studs: true, mods: { exh: 'mega', cam: 'race' } }, [48, 0.86, 0.5, 0.75, 0.55],
+    { hull: '#2b1b6b', stripe: '#ff8a3a', trim: '#19e3ff', engine: '#c9d2dc', helmet: '#ff8a3a', hairStyle: 'comet', hairLen: 2.1, hairCol: '#ff8a3a', hairWild: 0.8, pattern: 'flames', number: '7', garlands: 4 }),
+  D('daeng', 'weird', 'Auntie Daeng', 'The Duck Boat, Improved', 'One farm pump, then five more farm pumps, in a row', 'I only wanted to water the garden, dear.', ['sampan', 'pump', 'small', 'sleeve', 'step', 'cleaver'], { mods: { n: 6, lay: 'inline', exh: 'tubes', fuel: 'fryer', mat: 'alloy', pist: 'low', rods: 'hbeam' } }, [64, 0.72, 0.1, 0.95, 0.9],
+    { hull: '#ffd23a', stripe: '#ff7a1a', trim: '#ffffff', engine: '#4d6b3a', helmet: '#ffffff', hairStyle: 'braids', hairLen: 0.6, hairCol: '#c9c2bc', pattern: 'eye', charm: 'bell', seat: 'cushion', garlands: 5 }),
+  D('somsak', 'weird', 'Captain Somsak', 'Last Crossing', 'Thirteen metres of ferry with a bus engine in it. Tickets still valid', 'Please remain seated until the boat has won.', ['ferry', 'bus', 'small', 'sleeve', 'step', 'cleaver'], { mods: { exh: 'horn' } }, [84, 0.88, 0.1, 0.97, 0.9],
+    { hull: '#f4f1e6', stripe: '#1f4e8c', trim: '#e8452c', engine: '#1f4e8c', helmet: '#f4f1e6', pattern: 'bands', number: '12', charm: 'flag', seat: 'crate', garlands: 2 }),
+  D('joey', 'weird', 'Joey Pipes', 'Tube Child', 'A nine-cylinder star, the way crop dusters have them. All the pipes are his', 'There is always room for another pipe.', ['lance', 'taxi', 'small', 'faired', 'direct', 'cleaver'], { limiter: true, forged: true, mods: { n: 9, lay: 'radial', exh: 'horn' } }, [74, 0.8, 0.5, 0.7, 0.6],
+    { hull: '#7a3b1e', stripe: '#e6a15c', trim: '#2fb6a0', engine: '#d9813f', helmet: '#2fb6a0', hairStyle: 'mohawk', hairLen: 0.6, hairCol: '#2fb6a0', pattern: 'scroll', garlands: 4 }),
+  D('kid', 'weird', 'The Kid', 'Homework', 'Twenty-four scooter cylinders on one shaft. Nobody checked', 'It is for a school project.', ['stub', 'scooter', 'none', 'faired', 'step', 'cleaver'], { limiter: true, studs: true, strip: true, mods: { n: 12, lay: 'vee', pair: 2, exh: 'stub', bore: 12, mat: 'alloy' } }, [44, 0.66, 0.75, 0.35, 0.3],
+    { hull: '#19e3ff', stripe: '#ffe14a', trim: '#ff2e93', engine: '#ff2e93', helmet: '#ffe14a', hairStyle: 'mohawk', hairLen: 0.5, hairCol: '#b6ff1a', pattern: 'checks', number: 'F', charm: 'flag', garlands: 1 }),
+  D('wichai', 'wacky', 'Professor Wichai', 'Hypothesis Five', 'A twelve-cylinder two-stroke, folded into a W, on a bamboo raft', 'In theory it has already won.', ['raft', 'two6', 'none', 'faired', 'direct', 'cleaver'], { limiter: true, studs: true, forged: true, mods: { n: 12, lay: 'w', fuel: 'castor' } }, [66, 0.7, 0.6, 0.4, 0.4],
+    { hull: '#d9c48a', stripe: '#8a5cff', trim: '#19e3ff', engine: '#8a5cff', helmet: '#f2f2f2', hairStyle: 'mane', hairLen: 1.0, hairCol: '#f2f2f2', noHelmet: true, hairWild: 1, pattern: 'none', number: '5', charm: 'lamp', garlands: 0 }),
+  D('somchai', 'wacky', '"Mad" Somchai', 'Do Not Follow', 'A big V8 drinking nitro through eight open stubs', 'The sign is on the back. You will see it.', ['racer', 'v8', 'none', 'faired', 'direct', 'cleaver'], { turned: 0.82, limiter: true, forged: true, studs: true, mods: { fuel: 'nitro', exh: 'stub' } }, [62, 0.72, 0.85, 0.4, 0.2],
+    { hull: '#16161c', stripe: '#b6ff1a', trim: '#ff2e2e', engine: '#b6ff1a', helmet: '#ff2e2e', hairStyle: 'mane', hairLen: 0.8, hairCol: '#ff2e2e', pattern: 'flames', number: '13', garlands: 3 }),
+  D('chai', 'wacky', 'Big Chai', 'Chao Phraya Thunder', 'A lorry six with its fuel tap jammed open. Bring a mask', 'The smoke is free. The boost cost me a house.', ['racer', 'truck', 'big', 'sleeve', 'direct', 'tug'], { intercooler: true, mods: { fuel: 'soot', exh: 'stub' } }, [98, 0.74, 0.6, 0.6, 0.3],
+    { hull: '#ff7a1a', stripe: '#15161c', trim: '#19e3ff', engine: '#30343c', helmet: '#ffd23a', pattern: 'tiger', seat: 'crate', garlands: 5 }),
+  D('moon', 'wacky', 'Auntie Moon', 'Batch Nine', 'A rally engine on her own moonshine. It burns pink', 'One litre for the boat. One litre for the driver.', ['racer', 'rally', 'small', 'faired', 'direct', 'cleaver'], { limiter: true, mods: { fuel: 'moon', spark: 'anti', exh: 'stub' } }, [57, 0.78, 0.7, 0.45, 0.35],
+    { hull: '#5a1846', stripe: '#ffb3e0', trim: '#ffe9a8', engine: '#c9d2dc', helmet: '#ffb3e0', hairStyle: 'braids', hairLen: 1.3, hairCol: '#7a2b1c', pattern: 'lotus', charm: 'bell', garlands: 8 }),
+  D('dave', 'bizarre', 'Dave', 'Sound Investment', 'Half a tonne of harbour tug engine on a thirty-six-kilo balsa hull', 'My accountant has stopped answering.', ['wafer', 'banshee', 'small', 'sleeve', 'step', 'chopper'], { mods: { exh: 'stub', fuel: 'propane' } }, [82, 0.7, 0.5, 0.6, 0.4],
+    { hull: '#e9e4d2', stripe: '#3d6b8f', trim: '#c4271f', engine: '#c4271f', helmet: '#3d6b8f', pattern: 'bands', number: '0', seat: 'crate', garlands: 1 }),
+  D('prasong', 'bizarre', 'Mr. Prasong', 'The Long Goodbye', 'Sixteen metres long, seventy centimetres wide, one patrol-boat V12. It is a hearse', 'Everyone rides with me eventually.', ['lance', 'v12', 'none', 'carbon', 'direct', 'cleaver'], { studs: true, mods: { exh: 'horn' }, work: { len: 44, beam: 2, side: 3, skin: 3, ribs: 1, mat: 2, nose: 9 } }, [72, 0.9, 0.1, 0.97, 0.8],
+    { hull: '#101014', stripe: '#f4efe2', trim: '#b9a36a', engine: '#2a2a33', helmet: '#101014', pattern: 'scroll', bow: 'naga', garlands: 9, charm: 'lamp' }),
+  D('soap', 'bizarre', 'Doctor Soap', 'Bath Night', 'As short and as wide as a bathtub, and as clean. Four rotors on cooking gas', 'Behind the ears. Always behind the ears.', ['skiff', 'rotary', 'none', 'faired', 'direct', 'cleaver'], { limiter: true, studs: true, mods: { n: 4, fuel: 'gas', exh: 'mega' }, work: { len: 3, beam: 14, side: 8, skin: 9, ribs: 1, mat: 4, nose: 3 } }, [68, 0.74, 0.4, 0.65, 0.7],
+    { hull: '#ffffff', stripe: '#7fd6e8', trim: '#e9b44c', engine: '#e9b44c', helmet: '#7fd6e8', hairStyle: 'mane', hairLen: 0.5, hairCol: '#ffffff', noHelmet: true, pattern: 'waves', seat: 'cushion', garlands: 0 }),
+  D('death', 'bizarre', 'Doctor Death', 'Little Death', 'A race V10, turned down so that it gets there, on the shortest hull that would hold it', 'My boats rarely finish. This one has promised.', ['stub', 'f1', 'none', 'knife', 'direct', 'billet'], { turned: 0.62, studs: true, forged: true, mods: { exh: 'stub' } }, [70, 0.86, 0.85, 0.5, 0.1],
+    { hull: '#2a1746', stripe: '#b6ff1a', trim: '#f2f2f2', engine: '#c9d2dc', helmet: '#f2f2f2', hairStyle: 'mohawk', hairLen: 0.9, hairCol: '#b6ff1a', pattern: 'eye', number: 'X', garlands: 6 }),
+];
+export const byId = Object.fromEntries(ROSTER.map((d) => [d.id, d]));
+
+/** A driver's boat, as the race takes it. power: the engine turned up or down, 1 as it comes. tune: another set-up (tools). drv: a sharper or a duller driver. */
+export function boatOf(d, { power = 1, tune, drv } = {}) {
+  const [hull, engine, turbo, shaft, gearbox, prop] = d.kit, { mods, work, turned = 1, ...x } = d.more, T = Object.assign({ shaftAngle: 9, enginePos: 0.2, propDiameter: 0.24, propPitch: 0.3, gearRatio: 1, shaftLength: 3 }, TUNED[d.id], tune), c = Object.assign(newCareer(), { name: d.boat, hull, engine, turbo, shaft, gearbox, prop, limiter: false, engDmg: {}, heat: false, tune: T }, x); if (mods) c.mods = { [engine]: mods }; clampTune(c);
+  const s = buildSpec(c); if (work) onto(s, 'hull', write('hull', work)); const [driverMass, skill, reckless, steady, care] = drv || d.drv; Object.assign(s, { name: d.boat, driverMass, skill, reckless, steady, care, livery: Object.assign({}, d.look), startDamage: 0 });
+  s.engineKw = Math.round(s.engineKw * turned * power * 10) / 10; return s;
+}

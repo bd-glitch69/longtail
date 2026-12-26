@@ -1,9 +1,7 @@
 // The sound check: the first time a phone opens the game with a new engine sound (SOUND in mockups/volume.js), it times itself and picks the simulated engine or the ordinary one. What the player has set by hand in the settings stands.
-import { SOUND, byHand, setSimulated, simulated, tested, tryVolume, verdict } from '../volume.js';
+import { MOST, SOUND, byHand, room, setSimulated, simulated, tested, tryVolume, verdict } from '../volume.js';
 import { $, ctxApp, sheet } from './core.js';
 
-/** The most of one core the engines may take. The other half is for a phone that has got warm and slowed down. A judgement, not a measurement. */
-const MOST = 0.5;
 export const due = () => { const t = tested(); return !t || t.v !== SOUND; };
 export function soundTest(after) {
   let w = null, over = false, late = 0; const stop = () => { over = true; clearTimeout(late); if (w) w.terminate(); w = null; document.removeEventListener('visibilitychange', gone); };
@@ -18,7 +16,7 @@ export function soundTest(after) {
   function result(share) {
     if (over) return; stop(); const ok = share !== null && share <= MOST; verdict(ok, share, ctxApp); const pc = Math.round(share * 100), took = share === null ? 'This phone could not be timed' : `The engines take about ${pc}% of one of this phone's processor cores`;
     if (byHand()) say(`${took}. You chose ${simulated() ? 'the simulated engine' : 'the ordinary sound'} in the settings, so that stays.`);
-    else say(ok ? `${took}. That is fine, so the simulated engine is on.` : `${took}${share === null ? '' : ', which is too much to be safe'}, so you have the ordinary engine sound.`);
+    else say(ok ? `${took}. That is fine, so the simulated engine is on.${room().own < 2.4 ? ' If you build a real monster, more than this phone can work out, that one gets the ordinary sound.' : ''}` : `${took}${share === null ? '' : ', which is too much to be safe'}, so you have the ordinary engine sound.`);
     told();
   }
   document.addEventListener('visibilitychange', gone);

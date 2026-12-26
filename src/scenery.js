@@ -245,9 +245,13 @@ function person(g, x, fy, shirt, skin, up) {
   g.fillStyle = '#1a1014'; g.fillRect(x, fy - 8 - up, 2, 1);
 }
 
+/** What the bank tile has standing on it, written down as it is painted, for the ears (src/riverecho.js): [kind, left, right, foot, top], in the bank's own pixels, foot and top above the ground. The bank goes past at
+ *  0.6 of eight pixels to a metre and is painted to that same size (a man on it is 8 pixels tall), so 4.8 of its pixels are a metre, and pixel MID is straight across the river from metre 0. */
+export const BANK = { things: [], width: BANK_TW, perM: PX * 0.6, mid: 240, ground: GROUND };
+const stands = (kind, a, b, foot, top) => { BANK.things.push([kind, a, b, foot, top]); };
 const LIT = []; // lit windows and open workshop fronts on the bank tile, for the night pass
 function buildBank() {
-  LIT.length = 0;
+  LIT.length = 0; BANK.things.length = 0;
   const TW = BANK_TW, BH = BANK_H, gy = BH - GROUND;
   const [c, g] = mk(TW, BH);
   const rng = rngMake(90210);
@@ -262,7 +266,7 @@ function buildBank() {
   let temples = 0;
 
   function house(x, w) {
-    const stH = 5 + int(rng() * 3), bodyH = 10 + int(rng() * 5), top = gy - stH - bodyH;
+    const stH = 5 + int(rng() * 3), bodyH = 10 + int(rng() * 5), top = gy - stH - bodyH; stands('house', x, x + w, stH, stH + bodyH);
     g.fillStyle = '#2c1c16';
     for (let sx = x + 1; sx < x + w - 1; sx += 5) g.fillRect(sx, gy - stH, 1, stH);
     g.fillRect(x + w - 2, gy - stH, 1, stH);
@@ -295,7 +299,7 @@ function buildBank() {
   }
 
   function workshop(x, w) {
-    const h = 12 + int(rng() * 4), top = gy - h;
+    const h = 12 + int(rng() * 4), top = gy - h; stands('shed', x, x + w, 0, h);
     g.fillStyle = '#241622'; g.fillRect(x, top, w, h);
     g.fillStyle = '#3a2430'; g.fillRect(x + 2, top + 2, w - 4, 3);
     g.fillStyle = '#ffb84a'; g.fillRect(x + int(w * 0.3), top + 3, 2, 2);
@@ -328,7 +332,7 @@ function buildBank() {
   }
 
   function temple(x) {
-    const w = 26, h = 10, top = gy - h;
+    const w = 26, h = 10, top = gy - h; stands('temple', x, x + w, 0, h + 8); stands('chedi', x + w + 4, x + w + 18, 0, 19);
     g.fillStyle = '#f4e4c4'; g.fillRect(x, top, w, h);
     g.fillStyle = '#d8b88a';
     for (let px = x + 2; px < x + w; px += 5) g.fillRect(px, top, 1, h);
@@ -375,12 +379,12 @@ function buildBank() {
     else if (r < 0.38) { const w = 34 + int(rng() * 16); workshop(x + 3, w); x += w + 10; }
     else if (r < 0.6) {
       const n = 1 + int(rng() * 3);
-      for (let i = 0; i < n; i++) palm(g, x + 4 + i * 7, gy, 26 + int(rng() * 16), (rng() - 0.5) * 20, rng, null, 9);
+      stands('palms', x, x + 8 + n * 7, 0, 34); for (let i = 0; i < n; i++) palm(g, x + 4 + i * 7, gy, 26 + int(rng() * 16), (rng() - 0.5) * 20, rng, null, 9);
       x += 12 + n * 6;
     } else if (r < 0.72) {
       const w = 18 + int(rng() * 10), h = 8 + int(rng() * 3), ph = 8 + int(rng() * 8);
       g.fillStyle = '#3a2418'; g.fillRect(x + 3, gy - ph, 1, ph); g.fillRect(x + w - 2, gy - ph, 1, ph);
-      signBoard(g, rng, x + 1, gy - ph - h, w, h);
+      signBoard(g, rng, x + 1, gy - ph - h, w, h); stands('sign', x + 1, x + 1 + w, ph, ph + h);
       x += w + 6;
     } else if (r < 0.88) { const w = 34 + int(rng() * 10); boats.push(x, w, rng() < 0.5 ? 1 : -1, int(rng() * 4)); x += w + 8; }
     else x += 10 + int(rng() * 20);
@@ -420,7 +424,7 @@ function buildBank() {
 
   // parked longtail boats
   for (let i = 0; i < boats.length; i += 4) {
-    const bx = boats[i], w = boats[i + 1], dir = boats[i + 2], ci = boats[i + 3], by = BH - 2;
+    const bx = boats[i], w = boats[i + 1], dir = boats[i + 2], ci = boats[i + 3], by = BH - 2; stands('boat', bx + 4, bx + w - 4, -4, -1);
     g.fillStyle = '#7a4420'; g.fillRect(bx + 4, by - 3, w - 8, 3);
     g.fillStyle = FLAGS[ci]; g.fillRect(bx + 4, by - 3, w - 8, 1);
     g.fillStyle = '#4a2814'; g.fillRect(bx + 5, by - 1, w - 10, 1);

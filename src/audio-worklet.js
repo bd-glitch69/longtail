@@ -1,5 +1,5 @@
-// AudioWorkletProcessor wrapping the shared pure-JS BoatAudioDSP core.
-import { BoatAudioDSP } from './audio-dsp.js';
+// AudioWorkletProcessor wrapping the shared pure-JS BoatAudioDSP core (two of them while one engine is changed for another: handover.js).
+import { EngineSound } from './handover.js';
 
 const hasPerf = typeof performance !== 'undefined' && typeof performance.now === 'function';
 const nowMs = () => (hasPerf ? performance.now() : 0);
@@ -8,7 +8,7 @@ class LongtailEngineProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const seed = (options && options.processorOptions && options.processorOptions.seed) || 0x51a7f3;
-    this.dsp = new BoatAudioDSP(sampleRate, seed);
+    this.dsp = new EngineSound(sampleRate, seed);
     this.metering = false; this.dsp.meterOn = false;
     this.asleep = false; // nobody can hear this voice (audio.js): it stands still and costs nothing
     this.framesSinceMeter = 0;
@@ -16,7 +16,7 @@ class LongtailEngineProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       const m = e.data;
       if (!m || typeof m !== 'object') return;
-      if (m.type === 'config') this.dsp.setConfig(m.cfg);
+      if (m.type === 'config') this.dsp.setConfig(m.cfg, m.soft);
       else if (m.type === 'telemetry') this.dsp.setTelemetry(m.tel);
       else if (m.type === 'mixer') this.dsp.setMixer(m.mix);
       else if (m.type === 'metering') { this.metering = !!m.on; this.dsp.meterOn = this.metering; }

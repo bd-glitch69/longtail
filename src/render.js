@@ -1,4 +1,5 @@
 // Drawing only. Reads the simulation, never writes to it. Particles here are cosmetic (they may use Math.random).
+import { smokeClear, smokeLay, smokeStep, smokeTime, smokes } from './riversmoke.js';
 import { drawHorn, tuned } from './radiosets.js';
 import { DEG, FREEBOARD } from './sim.js';
 import { Water, sinkOf } from './wake.js';
@@ -10,7 +11,7 @@ import { lanesOf } from './solo.js';
 const LOOKS = new WeakMap(), FLAME = { nitro: ['#d6ff3a', '#fbffd0'], meth: ['#5a8cff', '#d8e6ff'], gas: ['#3ab4ff', '#dff4ff'], moon: ['#ff7ad0', '#ffe6f6'] };
 function engineLook(s) {
   if (!s.mods || typeof s.mods !== 'object' || !recipeOf(s.engineId)) return null; let k = LOOKS.get(s.mods); if (k) return k;
-  const w = whole(s.engineId, s.mods); k = { pipes: w.exh === 'muff' ? 1 : Math.min(16, w.total), pair: w.pair, long: { stub: 0.45, tubes: 1.35, horn: 1.4, muff: 1.5, mega: 1.15 }[w.exh] || 1, bell: w.exh === 'mega' ? 0.07 : w.exh === 'horn' ? 0.13 : 0, brass: w.exh === 'horn', quiet: w.exh === 'muff', flame: FLAME[w.fuel] || ['#ff7a1a', '#ffe9a8'], big: w.fuel === 'nitro' ? 1.6 : w.exh === 'stub' ? 1.25 : 1 };
+  const w = whole(s.engineId, s.mods); k = { pipes: w.exh === 'muff' ? 1 : Math.min(16, w.total), pair: w.pair, long: { none: 0.1, stub: 0.45, tubes: 1.35, horn: 1.4, muff: 1.5, mega: 1.15 }[w.exh] || 1, bell: w.exh === 'mega' ? 0.07 : w.exh === 'horn' ? 0.13 : 0, brass: w.exh === 'horn', quiet: w.exh === 'muff', flame: FLAME[w.fuel] || ['#ff7a1a', '#ffe9a8'], big: w.fuel === 'nitro' ? 1.6 : w.exh === 'none' ? 1.4 : w.exh === 'stub' ? 1.25 : 1 };
   { const f = far(w.exh, w); if (f) Object.assign(k, f, { big: k.big }); } // one made by hand
   LOOKS.set(s.mods, k); return k;
 }
@@ -21,12 +22,13 @@ export const W = 480, H = 270, WATER_Y = 118, LANE_Y = [214, 162]; // lane 0 (pl
 export const PZ = 6.5, LANE_Z = LANE_Y.map((y) => (y - 2 - WATER_Y) / PZ);
 
 const parts = []; // {lane,x,y,vx,vy,life,max,kind,z,vz,w}: z is metres towards us from the middle of the boat, w how much water a drop of spray stands for, s how many metres it is drawn out along the river
-export function clearParticles() { parts.length = 0; }
+export function clearParticles() { parts.length = 0; smokeClear(); }
 function emit(lane, x, y, vx, vy, life, kind, z = 0, vz = 0, w = 1, s = 0) { if (parts.length < 1500) parts.push({ lane, x, y, vx, vy, life, max: life, kind, z, vz, w, s }); }
 const some = (n) => Math.floor(n + Math.random()); // n of them, on average
 const fell = []; // where spray has just come down: it leaves a fleck of white on the water
 
 export function stepParticles(race, dt) {
+  const air = smokes(); if (air) smokeTime(dt); // the smoke is in the air behind them (src/riversmoke.js); without it, the puffs below
   for (const b of race.boats) { if (race.solo && b.lane) continue;
     const T = b.tele, k = b.lane, c = Math.cos(b.th), s = Math.sin(b.th);
     if (!b.crashed) {
@@ -43,8 +45,8 @@ export function stepParticles(race, dt) {
       const tips = ART && ART.tips(b), tip = tips && tips.length ? tips[Math.floor(Math.random() * tips.length)] : null, ex = (tip ? tip[0] : b.xe) - b.cgx, ey = (tip ? tip[1] : 1.5) - b.cgy, wx = b.x + c * ex - s * ey, wy = b.y + s * ex + c * ey;
       const lagSmoke = b.spec.boostBar > 0 ? b.throttle * (1 - b.boost / b.spec.boostBar) : 0;
       const smoke = b.blown ? 3 : (b.spec.diesel ? 0.25 + 1.6 * lagSmoke + 0.4 * b.throttle : 0.08 + 0.5 * lagSmoke) * (b.rpm > 300 ? 1 : 0);
-      if (Math.random() < smoke * dt * 40) emit(k, wx, wy, b.vx * 0.4 - 1 + Math.random() + (tip ? tip[2] * 1.2 : 0), 1 + Math.random() * 1.5 + (tip ? tip[3] * 0.8 : 0), 0.8 + Math.random() * 0.9, b.blown ? 3 : b.spec.diesel ? 2 : 1);
-      if (b.blown && Math.random() < dt * 30 && b.vx > 0.5) emit(k, wx, wy - 0.3, b.vx * 0.6, 1 + Math.random() * 2, 0.3, 4);
+      if (!air && Math.random() < smoke * dt * 40) emit(k, wx, wy, b.vx * 0.4 - 1 + Math.random() + (tip ? tip[2] * 1.2 : 0), 1 + Math.random() * 1.5 + (tip ? tip[3] * 0.8 : 0), 0.8 + Math.random() * 0.9, b.blown ? 3 : b.spec.diesel ? 2 : 1);
+      if (!air && b.blown && Math.random() < dt * 30 && b.vx > 0.5) emit(k, wx, wy - 0.3, b.vx * 0.6, 1 + Math.random() * 2, 0.3, 4);
     } else if (Math.abs(b.vx) > 1.5) for (let i = 0; i < 4; i++) emit(k, b.x + (Math.random() - 0.5) * 4, 0.1, b.vx * Math.random(), 2 + Math.random() * 5, 0.6 + Math.random() * 0.5, 0, 0, (Math.random() - 0.5) * 6, 1.6);
   }
   for (let i = parts.length - 1; i >= 0; i--) {
@@ -55,7 +57,7 @@ export function stepParticles(race, dt) {
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
   }
 }
-export function burst(race, k, n, kind) { const b = race.boats[k]; for (let i = 0; i < n; i++) emit(k, b.x + (Math.random() - 0.5) * 3, b.y + Math.random(), b.vx * 0.5 + (Math.random() - 0.5) * 10, 2 + Math.random() * 9, 0.6 + Math.random() * 0.9, kind, 0, kind === 0 ? (Math.random() - 0.5) * 9 : 0, 1.6); }
+export function burst(race, k, n, kind) { if (kind > 1 && smokes()) return; /* a blown engine sees to its own */ const b = race.boats[k]; for (let i = 0; i < n; i++) emit(k, b.x + (Math.random() - 0.5) * 3, b.y + Math.random(), b.vx * 0.5 + (Math.random() - 0.5) * 10, 2 + Math.random() * 9, 0.6 + Math.random() * 0.9, kind, 0, kind === 0 ? (Math.random() - 0.5) * 9 : 0, 1.6); }
 
 /** The painted engines (mockups/riverengine.js), when they are there: { on(b, o, t): where hers stands or null, put(ctx, b, place, fine, dx, dy), tips(b): the ends of her pipes }. Without them she has the plain one below. */
 let ART = null; export function setEngineArt(a) { ART = a; }
@@ -276,7 +278,8 @@ function sideLine(race, b, cam, laneY) {
   const T = b.tele, ppm = cam.ppm, lane = race.lanes[b.lane], front = !b.crashed && T.frontWet >= 0 ? b.x + Math.cos(b.th) * (b.sx[T.frontWet] - b.cgx) : null, v = Math.abs(b.vx), up = Math.min(0.16, v * v / 19.6 * 0.12) * Math.min(1, (T.lift || 0) / (b.M * 6));
   return (sx) => { const x = cam.x + (sx - W / 2) / ppm; let h = lane.sample(x, race.t); if (front !== null && up > 0) { const d = front - x; h += d < 0 ? up * Math.exp(d * 3) : up * Math.exp(-d * 0.9); } return laneY - h * ppm; };
 }
-const fireOf = (b) => (b.blown || b.crashed ? 0 : b.throttle * Math.min(1, b.rpm / b.spec.redline) * (b.rpm > b.spec.redline ? 1.6 : 1) * (b.launched ? 1 : 0.5));
+let smoky = false; // this picture has real flames in it, and needs none drawn
+const fireOf = (b) => (smoky || b.blown || b.crashed ? 0 : b.throttle * Math.min(1, b.rpm / b.spec.redline) * (b.rpm > b.spec.redline ? 1.6 : 1) * (b.launched ? 1 : 0.5));
 function drawBoat(ctx, b, cam, laneY, t, race, S) {
   const ppm = cam.ppm, sx = W / 2 + (b.x - cam.x) * ppm, sink = S.sink[b.lane], sy = laneY - (b.y - sink) * ppm;
   if (sx < -200 || sx > W + 200) return;
@@ -407,7 +410,7 @@ function grade(ctx, race, cam, t, tod, scenery, sea) {
     ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = w.night; ctx.fillStyle = '#3a4590'; ctx.fillRect(0, 0, W, H);
     // lantern light reaches the boats and their spray: draw them again, part-lit, over the darkened frame
     ctx.globalCompositeOperation = 'source-over'; if (sea.w.cv) { ctx.globalAlpha = 0.3 * w.night; sea.w.lay(ctx, W, WATER_Y, H - WATER_Y, cam.x, cam.ppm); } // and the broken water
-    for (const k of lanesOf(race)) { ctx.globalAlpha = 0.5 * w.night; drawBoat(ctx, race.boats[k], cam, LANE_Y[k], t, race, sea); ctx.globalAlpha = 0.6 * w.night; drawParticles(ctx, k, cam, LANE_Y[k], 0, true); }
+    for (const k of lanesOf(race)) { ctx.globalAlpha = 0.5 * w.night; drawBoat(ctx, race.boats[k], cam, LANE_Y[k], t, race, sea); ctx.globalAlpha = 0.6 * w.night; drawParticles(ctx, k, cam, LANE_Y[k], 0, true); if (smoky) { ctx.globalAlpha = w.night; smokeLay(ctx, k, 0.12); smokeLay(ctx, k, 0.85, true); } } // flame has its own light
     ctx.globalCompositeOperation = 'lighter';
     for (const [x, y, k] of STARS) { const tw = 0.45 + 0.4 * Math.sin(t * (1 + k * 0.3) + x); ctx.globalAlpha = w.night * tw; ctx.fillStyle = k === 0 ? '#ffd9a0' : '#dfe8ff'; ctx.fillRect(x, y, k < 2 ? 2 : 1, 1); if (k < 2) ctx.fillRect(x, y - 1, 1, 3); }
     // the moon rises where the sun went down
@@ -445,7 +448,7 @@ function grade(ctx, race, cam, t, tod, scenery, sea) {
 }
 
 export function drawFrame(ctx, race, cam, t, scenery, forces, tod) {
-  frame++;
+  frame++; smoky = smokeStep(race, cam, W, LANE_Y, (b) => ART && ART.tips(b));
   ctx.imageSmoothingEnabled = false;
   if (scenery) scenery.drawScenery(ctx, W, H, cam.x, t, WATER_Y, !!race.quiet);
   else { ctx.fillStyle = '#ff9a4a'; ctx.fillRect(0, 0, W, WATER_Y); ctx.fillStyle = '#17513f'; ctx.fillRect(0, WATER_Y, W, H - WATER_Y); }
@@ -453,7 +456,7 @@ export function drawFrame(ctx, race, cam, t, scenery, forces, tod) {
   for (let d = race.quiet ? Math.max(50, Math.floor(cam.x / 50) * 50 - 50) : 50, far = race.quiet ? Math.min(race.distance, cam.x + 100) : race.distance; d < far; d += 50) { const x = Math.round(W / 2 + (d - cam.x) * cam.ppm); if (x > -10 && x < W + 10) { ctx.fillStyle = '#ff7a1a'; ctx.fillRect(x - 1, LANE_Y[1] - 22, 3, 3); ctx.fillStyle = '#fff'; ctx.font = '8px monospace'; ctx.fillText(d + '', x - 6, LANE_Y[1] - 25); } }
   const sea = seaOf(race, cam, t), bySide = scenery ? Math.round(W * 0.66) : -999; if (forces) sea.sink.fill(0); // the engineering view shows her exactly where the race has her
   sea.w.slopes(race.lanes[0], race.t, (LANE_Y[0] - LANE_Y[1]) / PZ, LANE_Z[1]); sea.w.paint(ctx, { W, y0: WATER_Y, rows: H - WATER_Y, camX: cam.x, ppm: cam.ppm, pz: PZ, sun: bySide });
-  for (const k of lanesOf(race)) { const b = race.boats[k]; drawReflection(ctx, b, cam, LANE_Y[k], t, race, sea); drawParticles(ctx, k, cam, LANE_Y[k], -1); drawBoat(ctx, b, cam, LANE_Y[k], t, race, sea); drawDebris(ctx, b, cam, LANE_Y[k], t); drawParticles(ctx, k, cam, LANE_Y[k], 1); if (forces) drawLaneLine(ctx, race.lanes[k], cam, LANE_Y[k], race.t); }
+  for (const k of lanesOf(race)) { const b = race.boats[k]; drawReflection(ctx, b, cam, LANE_Y[k], t, race, sea); drawParticles(ctx, k, cam, LANE_Y[k], -1); if (smoky) smokeLay(ctx, k, 1); drawBoat(ctx, b, cam, LANE_Y[k], t, race, sea); if (smoky) { smokeLay(ctx, k, 0.3); smokeLay(ctx, k, 0.92, true); } drawDebris(ctx, b, cam, LANE_Y[k], t); drawParticles(ctx, k, cam, LANE_Y[k], 1); if (forces) drawLaneLine(ctx, race.lanes[k], cam, LANE_Y[k], race.t); }
   if (scenery && scenery.drawForeground) scenery.drawForeground(ctx, W, H, cam.x, t);
   if (tod !== undefined && tod !== null) grade(ctx, race, cam, t, tod, scenery, sea);
   if (forces) for (const k of lanesOf(race)) drawForces(ctx, race.boats[k], race, cam, LANE_Y[k]);

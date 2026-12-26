@@ -30,7 +30,13 @@ export const TIPS = [
   { k: 'can', name: 'Silencer', r: 0.62, kg: 1.8, baht: 350, x: { bodyBright: 0.5, raspGain: 0.35, exhCrackle: 0.1, exhaustGain: 0.72, overrunPop: 0.25, megaphoneFreq: 0.6, waveSteep: 0.5 }, a: { pipeDamp: 0.16 } },
   { k: 'chamber', name: 'Expansion chamber', r: 0.12, kg: 1, baht: 900, two: { tq: 1.1, pt: 1.09 }, x: { pipeRefl: 1.25, raspGain: 1.2 }, a: { expansionChamber: 0.15 } },
   { k: 'fish', name: 'Fishtail', r: 0.06, pt: 1.01, kg: 0.5, baht: 600, x: { raspGain: 1.25, bodyBright: 1.12 } },
-  { k: 'pig', name: 'Pig\'s tail', r: 0.3, kg: 1.4, baht: 700, x: { pipeRefl: 1.6, megaphoneFreq: 0.8, raspGain: 1.15, pipeLen: 1.25 } } ];
+  { k: 'pig', name: 'Pig\'s tail', r: 0.3, kg: 1.4, baht: 700, x: { pipeRefl: 1.6, megaphoneFreq: 0.8, raspGain: 1.15, pipeLen: 1.25 } },
+  // three that are silencers inside as well as out: what each is made of is in src/silencer.js. x and a are for the ordinary sound, and chosen by ear and by guess like the rest
+  { k: 'tin', name: 'Biscuit tin', note: 'Empty. The biscuits were very good. It hums to itself.', r: 0.42, kg: 0.8, baht: 120, x: { bodyBright: 0.7, raspGain: 0.6, exhCrackle: 0.35, exhaustGain: 0.88, overrunPop: 0.5, megaphoneFreq: 0.7, waveSteep: 0.7, pipeRefl: 1.35 } },
+  { k: 'purr', name: 'Packed silencer', note: 'A tube of holes in a can of steel wool. Straight through, and it purrs.', r: 0.18, kg: 2.4, baht: 1200, x: { bodyBright: 0.55, raspGain: 0.25, exhCrackle: 0.15, exhaustGain: 0.78, overrunPop: 0.3, megaphoneFreq: 0.75, waveSteep: 0.35 }, a: { pipeDamp: 0.12 } },
+  { k: 'box', name: 'Chambered lorry box', note: 'Two rooms, a cupboard, and no way straight through. Ask the lorry.', r: 0.9, pt: 0.985, kg: 4.6, baht: 1500, x: { bodyBright: 0.4, raspGain: 0.2, exhCrackle: 0.05, exhaustGain: 0.58, overrunPop: 0.12, megaphoneFreq: 0.5, waveSteep: 0.3 }, a: { pipeDamp: 0.2 } } ];
+/** The ends that are silencers. */
+export const HUSH = new Set(['can', 'tin', 'purr', 'box']);
 /** [finish in artbench/kit.js, name, takes a colour, baht]. '' is the colour of the exhaust the engine came with; 'bare' is the metal it is made of. */
 export const FINS = [['', 'As it came', 0, 0], ['bare', 'Bare metal', 0, 0], ['chrome', 'Chrome', 0, 900], ['steel', 'Polished', 0, 250], ['burnt', 'Burnt titanium', 0, 1100], ['rainbow', 'Rainbow', 0, 1500], ['black', 'Heat-proof black', 0, 150], ['matte', 'Matte paint', 1, 150], ['paint', 'Gloss paint', 1, 250], ['anodised', 'Anodised', 1, 700], ['tinted', 'Coloured chrome', 1, 1200], ['brass', 'Brass', 0, 600], ['copper', 'Copper', 0, 600], ['cast', 'Rough cast', 0, 0], ['rust', 'Rusted through', 0, 0]];
 export const INKS = ['#ff2e93', '#ff3b3b', '#ff7a1a', '#ffcf20', '#fff3a0', '#7be04a', '#1f9d55', '#19e3ff', '#3a7bd5', '#22307a', '#8a5cff', '#c94be0', '#f4f0e6', '#9aa3b0', '#4a4f5a', '#17181f', '#7a4a2a', '#e8c15a'];
@@ -88,8 +94,13 @@ export function plan(kind, w) {
   if (d.join === 'f' || d.join === 'b') Object.assign(o, w.lay === 'radial' ? { dir: 28, rise: 13 } : w.lay === 'flat' ? { run: 15, dir: 29, rise: 12 } : { run: 10, dir: dz ? 0 : 33, rise: dz ? 19 : 15 });
   if (dz) o.tip = 2; if (small) Object.assign(o, { dir: 26, kink: 21, rise: 15 });
   if (d.join !== 's' && kind !== 'tuned') d.h = Array.from({ length: w.n }, (_, i) => h({ len: 10 + (Math.abs(i - (w.n - 1) / 2) > w.n / 4 ? 1 : -1) }));
-  if (kind === 'stub') { d.h.forEach((x) => { x.len = 7; }); o.rise = 2; if (!small) o.kink = 17; } else if (kind === 'tubes') { d.h.forEach((x) => { x.len += 9; }); o.rise += 4; } else if (kind === 'tuned') { d.h = [h({ len: 11, dia: 11, mat: 1 })]; o.dia += 1; d.mat = 1; }
-  else if (TIPS.some((t) => t.k === { muff: 'can' }[kind] || t.k === kind)) { o.tip = TIPS.findIndex((t) => t.k === (kind === 'muff' ? 'can' : kind)); o.size = kind === 'horn' ? 9 : 6; }
+  // what a race engine comes with: short pipes, and on a two-stroke the fat one that sends the charge back in. The lengths are for the top of its revs
+  if (w.race && (kind === '' || (kind === 'chamber' && w.kind === '2'))) { d.join = 's'; d.h = [h({ len: w.kind === '2' ? 1 : 3 })]; Object.assign(o, w.kind === '2' ? { rise: 1, tip: TIPS.findIndex((t) => t.k === 'chamber'), size: 3 } : { rise: 6 }); }
+  if (kind === 'none') { d.join = 's'; d.h = [h({ len: 0 })]; Object.assign(o, { rise: 0, dia: 9, tip: 0, kink: 17 }); } else if (kind === 'stub') { // none at all: the shortest there is, for a hand to start from
+     d.h.forEach((x) => { x.len = 7; }); o.rise = 2; if (!small) o.kink = 17; } else if (kind === 'tubes') { d.h.forEach((x) => { x.len += 9; }); o.rise += 4; } else if (kind === 'tuned') { d.h = [h({ len: 11, dia: 11, mat: 1 })]; o.dia += 1; d.mat = 1; }
+  else if (!(w.race && kind === 'chamber') && TIPS.some((t) => t.k === { muff: 'can' }[kind] || t.k === kind)) { o.tip = TIPS.findIndex((t) => t.k === (kind === 'muff' ? 'can' : kind)); o.size = kind === 'horn' ? 9 : 6; }
+  // a rotary comes with both rotors in one pipe and a lorry box on the end of it, as the author chose: without one it is all edge. What is sold for it in the shop is as loud as ever
+  if (w.kind === 'R' && kind === '') { d.join = w.n > 1 ? 'f' : 's'; d.h = [h({ len: 11, dia: 11 })]; o.dia = wide(w.n) + 1; o.tip = TIPS.findIndex((t) => t.k === 'box'); o.size = 6; if (w.n > 1) Object.assign(o, { run: 10, dir: 33, rise: 15 }); }
   d.o = [o]; return shaped(d, w);
 }
 
@@ -133,12 +144,13 @@ export function sound(d, w) {
 }
 
 /** True if every end of it is a silencer: no flames out of that. */
-export const quiet = (v, w) => { const d = read(v, w); return !!d && d.o.every((o) => TIPS[o.tip].k === 'can'); };
+const got = (v, w) => read(v, w) || (v === '' && w.kind === 'R' ? plan('', w) : null); // the rotary's own is worth looking at too: it has a silencer on it
+export const quiet = (v, w) => { const d = got(v, w); return !!d && d.o.every((o) => HUSH.has(TIPS[o.tip].k)); };
 /** Roughly what it looks like from far away: how many pipes, how long, and how wide the ends are. For the plain engine a boat has until the real one is drawn. */
-export function far(v, w) { const d = read(v, w); if (!d) return null; const t = d.o.map((o) => TIPS[o.tip].k), some = (k) => t.filter((x) => x === k).length > t.length / 2; return { pipes: Math.min(16, d.o.length * w.pair), long: clamp(0.35 + 1.6 * mean(d.o.map((o) => outLen(o.rise))), 0.4, 3), bell: some('horn') ? 0.13 : some('mega') || some('cone') ? 0.07 : 0, quiet: quiet(v, w) }; }
+export function far(v, w) { const d = got(v, w); if (!d) return null; const t = d.o.map((o) => TIPS[o.tip].k), some = (k) => t.filter((x) => x === k).length > t.length / 2; return { pipes: Math.min(16, d.o.length * w.pair), long: clamp(0.35 + 1.6 * mean(d.o.map((o) => outLen(o.rise))), 0.4, 3), bell: some('horn') ? 0.13 : some('mega') || some('cone') ? 0.07 : 0, quiet: quiet(v, w) }; }
 
 // ---- in words, and in baht
-const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], num = (n) => NUM[n] || String(n), PL = { open: 'open pipes', slash: 'slash-cut pipes', flap: 'pipes with flaps', mega: 'megaphones', cone: 'reverse cones', horn: 'temple horns', can: 'silencers', chamber: 'expansion chambers', fish: 'fishtails', pig: 'pig\'s tails' };
+const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], num = (n) => NUM[n] || String(n), PL = { open: 'open pipes', slash: 'slash-cut pipes', flap: 'pipes with flaps', mega: 'megaphones', cone: 'reverse cones', horn: 'temple horns', can: 'silencers', chamber: 'expansion chambers', fish: 'fishtails', pig: 'pig\'s tails', tin: 'biscuit tins', purr: 'packed silencers', box: 'lorry boxes' };
 export function describe(d) {
   const n = d.o.length, tips = [...new Set(d.o.map((o) => TIPS[o.tip].k))], tall = Math.max(...d.o.map((o) => outLen(o.rise))), size = tall > 1.1 ? 'ridiculous ' : tall > 0.7 ? 'tall ' : tall < 0.06 ? 'stubby ' : '', chrome = d.fc === 2 || (d.fc === 0 && d.ft === 2) ? 'chrome ' : '';
   return `hand-made, ${num(n)} ${size}${chrome}${tips.length > 1 ? (n > 1 ? 'pipes that do not match' : 'pipe') : n > 1 ? PL[tips[0]] : tips[0] === 'open' ? 'open pipe' : tips[0] === 'flap' ? 'pipe with a flap' : tips[0] === 'slash' ? 'slash-cut pipe' : TIPS[d.o[0].tip].name.toLowerCase()}`;

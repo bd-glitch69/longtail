@@ -5,7 +5,7 @@
 // startPreview / updatePreview / stopPreview / setOverrides / setMixer / setRiverIR / loadCustomIR /
 // getAnalyser / onMeters / setMetering / getState for the Garage, Workshop, and Audio Test Bench.
 
-import { BoatAudioDSP } from './audio-dsp.js';
+import { EngineSound } from './handover.js';
 import {
   AUDIO_STORAGE_KEY,
   LAYER_DEFS,
@@ -14,10 +14,12 @@ import {
   loadAudioOverrides,
   PROP_RING, SHAFT_RING,
 } from './audio-profiles.js';
-import { withGas } from './gasplan.js';
+import { effort, withGas } from './gasplan.js';
+import { boatEcho, closedIn } from './riverecho.js';
 
 const MASTER_VOL = 0.62;
 const SPEED_OF_SOUND = 343;
+const PHONE = typeof document !== 'undefined' && document.documentElement.classList.contains('phone'); // a phone gets the wall beside your own boat and no more
 
 function num(v, lo, hi, def) {
   v = +v;
@@ -56,7 +58,8 @@ export function createAudio() {
   let voices = [];         // [boat0, boat1]
   let previewVoice = null; // dedicated dyno / test bench voice
   let previewActive = false;
-  let simulated = false, both = false;   // setSimulated
+  let simulated = false, both = false, room = null;   // setSimulated
+  let nap = false, waking = false, busy = 0, dozer = 0; // nobody can hear anything, so the whole sound is stopped: rest
   let key = null, ending = 0, waiting = 0; // the preview engine's key: null, no key and she is simply running; 0 off; 1 on. ending, waiting: timers
   let ambient = null;
 
@@ -89,7 +92,7 @@ export function createAudio() {
     }
   };
   // A phone call, or the screen going dark, stops a page's sound, and nothing starts it again by itself
-  const onBack = () => { if (ctx && !dead && ctx.state !== 'running' && ctx.state !== 'closed' && (typeof document === 'undefined' || !document.hidden)) resume(); };
+  const onBack = () => { if (ctx && !dead && !nap && ctx.state !== 'running' && ctx.state !== 'closed' && (typeof document === 'undefined' || !document.hidden)) resume(); };
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('storage', onStorage);
     window.addEventListener('focus', onBack);
@@ -296,7 +299,7 @@ export function createAudio() {
             const k = Math.min(n - i, cur.l.length - pos); outL.set(cur.l.subarray(pos, pos + k), i); outR.set(cur.r.subarray(pos, pos + k), i); i += k; pos += k; v.played = (v.played || 0) + k; if (pos >= cur.l.length) cur = null; }
           while (!broken && q.length + asked < AHEAD) { send({ type: 'render', meters: v.isPreview && meteringOn }); asked++; }
         };
-        v.dspFallback = { setConfig: (cfg) => send({ type: 'config', cfg }), setTelemetry: (tel) => send({ type: 'telemetry', tel }), setMixer: (mix) => send({ type: 'mixer', mix }) };
+        v.dspFallback = { setConfig: (cfg, soft) => send({ type: 'config', cfg, soft }), setTelemetry: (tel) => send({ type: 'telemetry', tel }), setMixer: (mix) => send({ type: 'mixer', mix }) };
         if (v.lastCfg) v.dspFallback.setConfig(v.lastCfg); v.dspFallback.setMixer(mixer);
         spNode.connect(chainStart); v.dspNode = spNode; v.worker = w; v.isWorklet = false; v.got = () => ok; return;
       }
@@ -308,7 +311,7 @@ export function createAudio() {
     const heard = heardFn || (() => (v.isPreview ? previewActive || !!ending : !previewActive && !paused));
     if (v.dspNode) { try { v.dspNode.disconnect(); } catch (e) { /* ignore */ } v.dspNode = null; }
     if (ctx.createScriptProcessor) {
-      const dsp = new BoatAudioDSP(ctx.sampleRate, v.seed);
+      const dsp = new EngineSound(ctx.sampleRate, v.seed);
       const spNode = ctx.createScriptProcessor(1024, 0, 2);
       let meterTick = 0;
       spNode.onaudioprocess = (ev) => {
@@ -338,12 +341,13 @@ export function createAudio() {
     }
   }
 
-  function postConfig(v, cfg) {
+  /** soft: she is being listened to, so the new engine is faded in over the old one (src/handover.js). */
+  function postConfig(v, cfg, soft) {
     v.lastCfg = cfg;
     if (v.isWorklet && v.dspNode) {
-      try { v.dspNode.port.postMessage({ type: 'config', cfg }); } catch (e) { /* ignore */ }
+      try { v.dspNode.port.postMessage({ type: 'config', cfg, soft }); } catch (e) { /* ignore */ }
     } else if (v.dspFallback) {
-      v.dspFallback.setConfig(cfg);
+      v.dspFallback.setConfig(cfg, soft);
     }
   }
 
@@ -383,18 +387,19 @@ export function createAudio() {
     ].join('|');
   }
 
-  function ensureVoiceConfig(v, spec, force) {
+  function ensureVoiceConfig(v, spec, force, hard) {
     if (!spec) return;
-    const sig = specSignature(spec);
+    const sig = specSignature(spec) + (v === voices[1] ? '|' + (voices[0].effort || 0) : ''); // how much is left for the rival depends on what you have
     if (!force && sig === v.lastSpecSig) return;
     v.lastSpecSig = sig;
     let cfg = resolveAcousticConfig(spec, overrides);
-    if (simulated && (both || v === previewVoice || v === voices[0])) { try { cfg = withGas(cfg, spec.mods); } catch (e) { console.warn('no simulated engine for this one', e); } } // your own boat, and the one beside it where the machine has time for both: it costs about twice as much to work out
-    postConfig(v, cfg);
+    if (simulated && (both || v === previewVoice || v === voices[0])) { try { const g = withGas(cfg, spec.mods), n = g.gas ? effort(g.gas) : 0, fits = !room || (v === voices[1] ? (voices[0].effort || 0) + n <= room.both : n <= room.own); v.effort = fits ? n : 0; if (fits) cfg = g; } catch (e) { console.warn('no simulated engine for this one', e); } } // your own boat, and the one beside it where the machine has time for both: it costs about twice as much to work out
+    postConfig(v, cfg, v.isPreview && !hard && (previewActive || !!ending) && (PHONE ? 'gap' : true));
   }
 
-  /** The engine worked out as gas going through pipes (src/gasengine.js), and not drawn from its firing. */
-  function setSimulated(on, rival) { const two = !!on && !!rival; if (simulated === !!on && both === two) return; simulated = !!on; both = two; applyOverridesToVoices(); }
+  /** The engine worked out as gas going through pipes (src/gasengine.js), and not drawn from its firing. most: { own, both }, how much this device can manage, for your own engine and for the two in a race, in stock V12s
+   *  (effort in src/gasplan.js); one that is more than that has the ordinary sound. Left out, there is no limit. */
+  function setSimulated(on, rival, most) { const two = !!on && !!rival, r = most || null; if (simulated === !!on && both === two && (room && room.own) === (r && r.own) && (room && room.both) === (r && r.both)) return; simulated = !!on; both = two; room = r; applyOverridesToVoices(); }
 
   function applyOverridesToVoices() {
     for (const v of voices) {
@@ -403,8 +408,16 @@ export function createAudio() {
     if (previewVoice && lastPreviewSpec) ensureVoiceConfig(previewVoice, lastPreviewSpec, true);
   }
 
-  function updateVoice(v, b, s) {
+  /** What the bank beside her sends back (src/riverecho.js), for a caller who says where on the river she is and where the ears are; without that there is only the one tail, as loud everywhere. */
+  function echoes(v, b, ear, dist) {
+    const known = !!b && Number.isFinite(ear) && Number.isFinite(b.x) && Number.isFinite(b.across) && currentIR !== 'dry';
+    if (v.echo) { if (known) v.echo.at(b.x, b.across, ear, Math.min(0.45, dist / SPEED_OF_SOUND)); else v.echo.hush(); }
+    const send = 0.34 * (known ? closedIn((b.x + ear) / 2) : 1); if (Math.abs(send - v.sent) > 0.004) { v.sent = send; sp(v.wetSend.gain, send, 0.25); }
+  }
+
+  function updateVoice(v, b, s, ear) {
     if (!b || typeof b !== 'object') {
+      echoes(v, null);
       sp(v.out.gain, 0, 0.06);
       return;
     }
@@ -428,6 +441,7 @@ export function createAudio() {
     sp(v.airLP.frequency, airFc, 0.08);
     v.pan.set(pan);
     sp(v.out.gain, vol * 0.92, 0.06);
+    echoes(v, b, ear, dist);
 
     const st = b.st || null;
     postTelemetry(v, {
@@ -437,12 +451,13 @@ export function createAudio() {
       load: num(b.load, 0, 2, 0),
       torque: num(b.torque, -2000, 12000, 0),
       speed: num(b.speed, 0, 100, 0),
+      airK: num(b.airK, 260, 325, 300), // how warm the air is over the river
       immersion: num(b.immersion, 0, 1, 1),
       wetLen: num(b.wetLen, 0, 16, 3),
       shaftDrag: num(b.shaftDrag, 0, 20000, 0),
       dmg: num(b.dmg, 0, 1, 0),
       overboost: num(b.overboost, 0, 2.5, 0),
-      harm: b.harm ? { rev: num(b.harm.rev, 0, 9, 0), boost: num(b.harm.boost, 0, 9, 0), run: num(b.harm.run, 0, 9, 0), heat: num(b.harm.heat, 0, 9, 0), old: num(b.harm.old, 0, 1, 0), strain: num(b.harm.strain, 0, 3, 0), hot: num(b.harm.hot, 0, 3, 0), steam: num(b.harm.steam, 0, 1, 0) } : undefined, // what is using the engine up (src/audio-feed.js). A caller that does not know leaves it out
+      harm: b.harm ? { rev: num(b.harm.rev, 0, 9, 0), boost: num(b.harm.boost, 0, 9, 0), run: num(b.harm.run, 0, 9, 0), heat: num(b.harm.heat, 0, 9, 0), old: num(b.harm.old, 0, 1, 0), strain: num(b.harm.strain, 0, 3, 0), hot: num(b.harm.hot, 0, 3, 0), steam: num(b.harm.steam, 0, 1, 0) } : undefined, missed: b.missed ? Array.from(b.missed) : undefined, out: b.out | 0, // what is using the engine up (src/audio-feed.js). A caller that does not know leaves it out
       waterAboard: num(b.waterAboard, 0, 1000, 0),
       slam: num(b.slam, 0, 1e6, 0),
       slow: s,
@@ -573,7 +588,9 @@ export function createAudio() {
   function build() {
     const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
     if (!AC) return false;
-    try { ctx = new AC({ latencyHint: 0.06 }); } catch (e) { ctx = new AC(); } // sixty milliseconds in hand. The least a browser offers is ten, and on a busy computer the sound thread is kept waiting longer than that now and then, which is heard as a crackle
+    try { ctx = new AC({ latencyHint: 0.06 }); } catch (e) { ctx = new AC(); }
+    if (ctx.sampleRate > 50000) try { const slower = new AC({ latencyHint: 0.06, sampleRate: 48000 }), was = ctx; ctx = slower; was.close().catch(() => {}); } catch (e) { /* as it is, then */ } // a sound card set to 96 or 192 thousand would have two or four times the work done for it, and get less bass: the browser makes up the difference
+    // sixty milliseconds in hand. The least a browser offers is ten, and on a busy computer the sound thread is kept waiting longer than that now and then, which is heard as a crackle
     white = makeNoise(2, 'white');
     brown = makeNoise(4, 'brown');
 
@@ -614,6 +631,7 @@ export function createAudio() {
     applyIR();
 
     voices = [makeVoice(engBus, 0x101a7, false), makeVoice(engBus, 0x9b4f3, false)];
+    voices.forEach((v, i) => { v.sent = 0.34; if (!PHONE || !i) v.echo = boatEcho(ctx, v.out, engBus, !PHONE && !i); }); // your own boat has all of it, the other the wall alone
     previewVoice = makeVoice(previewBus, 0x42c0d, true);
     ambient = makeAmbient(); ambient.lp.connect(taster);
     lastT = ctx.currentTime;
@@ -645,7 +663,8 @@ export function createAudio() {
     if (dead) return;
     try {
       if (!ctx) { if (!build()) return; }
-      if (ctx.state !== 'running' && ctx.resume) {
+      const slept = nap; if (nap) { nap = false; waking = true; } busy = ctx.currentTime;
+      if ((slept || ctx.state !== 'running') && ctx.resume) { // one that is only just falling asleep may still say it is running
         const p = ctx.resume();
         if (p && p.catch) p.catch(() => {});
       }
@@ -667,7 +686,7 @@ export function createAudio() {
   /** Let the river be heard for a moment, wherever you are. */
   function taste(sec) {
     if (!ctx || !taster || dead) return;
-    const t = ctx.currentTime, g = taster.gain;
+    const t = ctx.currentTime, g = taster.gain; busy = t + sec;
     g.cancelScheduledValues(t); g.setTargetAtTime(0.11, t, 0.08); g.setTargetAtTime(0, t + sec, 0.2);
   }
 
@@ -677,13 +696,13 @@ export function createAudio() {
       const now = ctx.currentTime;
       lastT = now;
       const f = frame || {};
-      paused = !!f.paused;
+      paused = !!f.paused; if (nap && !paused) resume();
       const s = num(f.slow, 0.1, 2, 1);
       slowNow = s;
       sp(bus.gain, (paused || previewActive) ? 0 : 1, 0.06);
       const boats = Array.isArray(f.boats) ? f.boats : [];
       for (let i = 0; i < voices.length; i++) voices[i].wanted = !!boats[i]; doze();
-      for (let i = 0; i < voices.length; i++) updateVoice(voices[i], (paused || previewActive) ? null : boats[i], s); /* a boat's voice also feeds the echo, which does not pass through the pause switch: shut the voice itself */
+      for (let i = 0; i < voices.length; i++) updateVoice(voices[i], (paused || previewActive) ? null : boats[i], s, f.ear); /* a boat's voice also feeds the echo, which does not pass through the pause switch: shut the voice itself */
       if (ambient) {
         const maxEffort = boats.reduce((mx, b) => Math.max(mx, b ? (b.throttle || 0) : 0), 0);
         sp(ambient.src.playbackRate, Math.max(0.3, s), 0.1);
@@ -695,13 +714,19 @@ export function createAudio() {
 
   /** A voice nobody can hear is put to sleep once it has faded, and woken the moment it is wanted. The Worker's voices see to it themselves (heard, in attachNode). */
   function doze() {
-    if (!ctx || dead) return; const t = ctx.currentTime;
+    if (!ctx || dead || nap) return; const t = ctx.currentTime; if (ctx.state === 'running') waking = false; rest(t);
     for (const v of [previewVoice, ...voices]) {
       if (!v || !v.dspNode) continue; const heard = v.isPreview ? previewActive || !!ending : !previewActive && !paused && v.wanted; if (heard) v.last = t;
       const on = !heard && t - (v.last === undefined ? -9 : v.last) > 0.7; if (v.asleep === v.dspNode && !on) { v.asleep = null; try { v.dspNode.port.postMessage({ type: 'sleep', on: false }); } catch (e) { /* it has gone */ } } else if (on && v.asleep !== v.dspNode) { v.asleep = v.dspNode; try { v.dspNode.port.postMessage({ type: 'sleep', on: true }); } catch (e) { /* it has gone */ } }
     }
   }
-  setInterval(doze, 300);
+  dozer = setInterval(doze, 300);
+  /** In a menu, or with the engine off, there is nothing to hear, but the river, the echo and the rest were still being worked out: on a phone, out of its battery. After a while of that the sound is stopped altogether; anything that makes one starts it again. */
+  const REST = 8; // seconds, so that every echo has long gone
+  function rest(t) {
+    if (previewActive || ending || waiting || !paused) { busy = t; return; } if (t - busy < REST || ctx.state !== 'running' || !ctx.suspend) return;
+    nap = true; waking = false; const p = ctx.suspend(); if (p && p.catch) p.catch(() => { nap = false; });
+  }
 
   const OFF_NOW = { run: 0, quick: true };
   /** Turn the key. Pressed again while she is still running down, she picks up from there. */
@@ -719,7 +744,7 @@ export function createAudio() {
     previewVoice.pan.set(0);
     if (spec) {
       lastPreviewSpec = spec;
-      ensureVoiceConfig(previewVoice, spec, true);
+      ensureVoiceConfig(previewVoice, spec, true, !rolling);
     }
     postMixer(previewVoice, mixer);
     postMetering(previewVoice, meteringOn);
@@ -796,12 +821,13 @@ export function createAudio() {
     if (previewVoice) postMetering(previewVoice, meteringOn);
   }
   function getAnalyser() { return analyser; }
-  function getState() { return { played: [...voices, previewVoice].map((v) => (v && v.played) || 0), synth: usingWorklet ? 'worklet' : voices.some((v) => v.worker) ? 'worker' + (voices.every((v) => !v.got || v.got()) ? '' : ' (starting)') : 'page', ready: !!ctx, running: !!(ctx && ctx.state === 'running'), usingWorklet, previewActive, ir: currentIR, sampleRate: ctx ? ctx.sampleRate : 0 }; }
+  function getState() { return { played: [...voices, previewVoice].map((v) => (v && v.played) || 0), synth: usingWorklet ? 'worklet' : voices.some((v) => v.worker) ? 'worker' + (voices.every((v) => !v.got || v.got()) ? '' : ' (starting)') : 'page', ready: !!ctx, running: !!(ctx && (nap || ctx.state === 'running')), resting: nap, usingWorklet, previewActive, ir: currentIR, sampleRate: ctx ? ctx.sampleRate : 0 }; }
 
   // ---------- material-aware one-shot events ----------
   function event(name, data) {
-    if (!ctx || !fx || dead || ctx.state !== 'running') return;
+    if (!ctx || !fx || dead) return; if (nap) resume(); if (ctx.state !== 'running' && !waking) return; /* waking up: it is heard as soon as that is done */
     try {
+      busy = ctx.currentTime;
       const t = ctx.currentTime + 0.005;
       const obj = (data && typeof data === 'object') ? data : null;
       const k = obj ? obj.intensity : data;
@@ -915,6 +941,7 @@ export function createAudio() {
   function destroy() {
     dead = true;
     if (chirpTimer) clearTimeout(chirpTimer);
+    clearInterval(dozer);
     if (typeof window !== 'undefined' && window.removeEventListener) {
       window.removeEventListener('storage', onStorage);
       window.removeEventListener('focus', onBack); document.removeEventListener('visibilitychange', onBack);

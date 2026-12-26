@@ -187,12 +187,12 @@ function book(c, id, boat, rb, won, dist, played) {
   ch.tally = tallyAdd(ch.tally, 'starts'); if (rb.foul) ch.tally = tallyAdd(ch.tally, 'red lights'); if (rb.et) ch.tally = tallyAdd(ch.tally, 'finishes');
   if (rb.et && !rb.foul) { const et = +rb.et.toFixed(3); if (!st.best[dist] || et < st.best[dist]) st.best[dist] = et; const R = ch.rec[dist]; if (!R || et < R.et) ch.rec[dist] = { et, id, s: ch.s, trap: +(rb.trap * 3.6).toFixed(1) }; }
   if (id === YOU) { const d = C.DRIVERS[c.driver] || C.DRIVERS.lek; c.money -= d.wage; c.xp = c.xp || {}; c.xp[c.driver] = (c.xp[c.driver] || 0) + 1; if (won) c.wins++; else c.losses++; }
-  else { t.money -= seatOf(c, id).wage; learn(t, teamDef(id), boat, rb); }
+  else { t.money -= seatOf(c, id).wage; learn(t, teamDef(id), boat, rb, ch); }
 }
 const tallyAdd = (o, k) => { o = o || {}; o[k] = (o[k] || 0) + 1; return o; };
 
 /** A crew reads its own run and adjusts the boat, as a mechanic would: from the revs it reached and from what went wrong. No test of the future. */
-function learn(t, d, boat, rb) {
+function learn(t, d, boat, rb, ch) {
   const e = C.ENGINES[t.engine], pr = C.PROPS[t.prop], g = C.GEARBOXES[t.gearbox], rev = rb.maxRpm / e.redline, hi = 0.985 + 0.25 * Math.max(0, d.traits.risk - 0.5), tu = t.tune; t.need = t.need || {};
   if (boat.launched && rev > hi) { if (tu.propPitch < pr.pMax - 0.005) tu.propPitch = +Math.min(pr.pMax, tu.propPitch * 1.07).toFixed(3); else if (tu.gearRatio > g.gMin + 0.01) tu.gearRatio = +Math.max(g.gMin, tu.gearRatio * 0.93).toFixed(2); else t.need.prop = (t.need.prop || 0) + 1; }
   else if (boat.launched && rev < 0.84 && !boat.crashed && !boat.blown && rb.et) { if (tu.propPitch > 0.1) tu.propPitch = +Math.max(0.08, tu.propPitch * 0.93).toFixed(3); else if (tu.gearRatio < g.gMax - 0.01) tu.gearRatio = +Math.min(g.gMax, tu.gearRatio * 1.08).toFixed(2); else t.need.gear = (t.need.gear || 0) + 1; }
@@ -201,11 +201,39 @@ function learn(t, d, boat, rb) {
   else if (boat.crashed) { tu.enginePos = +Math.max(0.08, tu.enginePos - 0.02).toFixed(3); t.need.hull = (t.need.hull || 0) + 1; }
   t.fl = boat.crashed ? (t.fl || 0) + 1 : Math.max(0, (t.fl || 0) - 0.34); // three wrecks without three clean runs between them: even a reckless crew gives in and shifts the weight
   if (t.fl >= 3) { tu.enginePos = +Math.min(0.42, tu.enginePos + 0.05).toFixed(3); t.fl = 1; note(t, 'Three wrecks: moved the engine forward.'); }
-  if (boat.blown) t.need.engine = (t.need.engine || 0) + 1; else if (boat.dmg > 0.3) t.need.engine = (t.need.engine || 0) + 0.34;
+  if (boat.blown) { t.need.engine = (t.need.engine || 0) + 1; postMortem(t, d, boat, rb, ch); } else if (boat.dmg > 0.3) t.need.engine = (t.need.engine || 0) + 0.34;
   if (rb.heat && rb.heat.over > 0) { const h = rb.heat, cooked = /COOKED|SEIZED/.test(s); t.need.cool = (t.need.cool || 0) + (cooked ? 2 : h.dmg > 0.02 || h.over > 0.5 ? 1 : 0.34); // the gauge is read after every run: a little over is a note in the book, a cooked engine is not forgotten
     if (cooked) note(t, `Cooked the engine: ${Math.round(h.peak)} C against a hot line of ${h.hot}.`); }
   if (rb.struct) for (const f of rb.struct.fails) t.need[f.part === 'hull' ? 'hull' : f.part] = (t.need[f.part === 'hull' ? 'hull' : f.part] || 0) + 2;
   C.clampTune(t);
+}
+
+/** How much more the engine pulls at full boost than its block holds: over 1 it is being hurt (src/sim.js does the same sum, tick by tick). 1.05 takes minutes to matter. */
+const strainOf = (t, over) => { const s = C.buildSpec(over ? { ...t, ...over } : t); return (1 + 0.85 * (s.boostBar || 0)) / s.strength; }, TOO_MUCH = 1.05;
+/** What a crew that cannot read a broken engine puts it down to. */
+const EXCUSES = ['the petrol', 'the spark plugs', 'the humidity', 'bad luck', 'the last mechanic', 'a pigeon', 'the river', 'the oil, which was new'];
+/** A dead engine is opened up, and what killed it is there for anybody to see: every crew is told the true cause. Whether they believe it is up to how good a judge they are (traits.sense), and they are asked again at the next bang.
+ *  Until 25 December nobody was told, and every crew bought a rev limiter whatever had happened, which does nothing about too much turbo. */
+function postMortem(t, d, boat, rb, ch) {
+  const cooked = /COOKED|SEIZED/.test(String(boat.status || '')); if (cooked) { t.blame = 'heat'; return; } // that has its own book (need.cool)
+  const from = [['boost', boat.dmgBoost || 0], ['revs', boat.dmgRev || 0], ['wear', boat.dmgWear || 0]].sort((a, b) => b[1] - a[1])[0], why = from[1] > 0.2 ? from[0] : 'wear', at = `S${ch.s} M${ch.k + 1}: `;
+  if (why === 'boost') {
+    const over = Math.round((strainOf(t) - 1) * 100), nth = t.st.blown, r = stream(ch.seed, 'postmortem', ch.s, ch.k, t.id, nth); note(t, `${at}blew the engine. The mechanic says: ${over}% more shove than the block holds.`);
+    if (r() < d.traits.sense) { t.blame = 'boost'; t.wiser = ch.s; note(t, `${at}believed the mechanic.`); }
+    else { t.blame = 'revs'; note(t, `${at}blamed ${EXCUSES[Math.floor(r() * EXCUSES.length)]}.`); }
+  } else { t.blame = why; note(t, why === 'revs' ? `${at}blew the engine. The mechanic says: over the red line.` : `${at}blew the engine. The mechanic says: it was worn out before the start.`); }
+}
+/** Has this crew learned what too much boost does? A good judge has it for life. A poor one has a new theory by next season. */
+const wiser = (t, d, ch) => t.wiser !== undefined && (d.traits.sense >= 0.3 || t.wiser === ch.s);
+/** A crew that believed its mechanic: make the block strong enough if the tin runs to it, or run less boost. The reckless will pay for a stronger block, and never for less boost. */
+function easeOff(c, t, d) {
+  const ch = c.champ; if (!wiser(t, d, ch) || t.turbo === 'none' || strainOf(t) <= TOO_MUCH) return; const at = `S${ch.s} M${ch.k + 1}: `, room = t.money - Math.round(d.traits.thrift * 20000);
+  const fix = [['studs'], ['forged'], ['studs', 'forged']].map((l) => l.filter((x) => !t[x])).filter((l) => l.length).map((l) => ({ l, price: l.reduce((s, x) => s + C.EXTRAS[x].price, 0), q: strainOf(t, Object.fromEntries(l.map((x) => [x, true]))) })).filter((f) => f.q <= TOO_MUCH && f.price <= room).sort((a, b) => a.price - b.price)[0];
+  if (fix) { t.money -= fix.price; t.st.bought += fix.price; for (const x of fix.l) t[x] = true; C.clampTune(t); ch.spend = tallyAdd(ch.spend, 'purchases'); ch.spend.bahtBought = (ch.spend.bahtBought || 0) + fix.price; note(t, `${at}made the block stronger (${fix.price.toLocaleString()}).`); ch.news.push(`${at}${d.team} has read the wreckage, and paid for a stronger block.`); return; }
+  if (d.traits.risk > 0.8) return;
+  const softer = [...new Set(['none', ...t.owned.turbo])].filter((x) => C.TURBOS[x].boostBar < C.TURBOS[t.turbo].boostBar).sort((x, y) => C.TURBOS[y].boostBar - C.TURBOS[x].boostBar), pick = softer.find((x) => strainOf(t, { turbo: x }) <= TOO_MUCH) || softer[softer.length - 1]; if (!pick) return;
+  const old = t.turbo; if (!t.owned.turbo.includes(pick)) t.owned.turbo.push(pick); refit(t, 'turbo', pick); note(t, `${at}${pick === 'none' ? 'took the ' + C.TURBOS[old].name + ' off' : 'turned down to the ' + C.TURBOS[pick].name}: the block will not hold more.`);
+  ch.news.push(`${at}${d.team} has read the wreckage, and ${pick === 'none' ? 'taken the turbo off' : 'turned the boost down'}.`);
 }
 
 // ---- money: mending, the boatyard's credit, and shopping
@@ -251,6 +279,7 @@ function service(c, t, full) {
     if (pick) { const price = C.priceOf(t, 'engine', pick); t.money -= price; t.st.bought += price; t.owned.engine.push(pick); refit(t, 'engine', pick); note(t, `S${c.champ.s} M${c.champ.k + 1}: engine beyond mending. Bought a ${C.ENGINES[pick].name} to keep racing.`); c.champ.news.push(`S${c.champ.s} M${c.champ.k + 1}: ${d.team} cannot pay for a rebuild and will race a ${C.ENGINES[pick].name}.`); } }
   if (!full) return;
   if (c.heat) coolDown(c, t, d);
+  easeOff(c, t, d);
   if (t.money < -0.5 * creditLine(d) && !t.hullBroken && C.HULLS[t.hull].price > 20000) { // deep in debt with a hull it cannot afford to keep wrecking: sell it and go back to something cheap
     const back = t.owned.hull.filter((h) => h !== t.hull && C.HULLS[h].price <= 20000).sort((x, y) => C.HULLS[y].price - C.HULLS[x].price)[0] || (C.HULLS[d.parts[0]].price <= 20000 ? d.parts[0] : 'racer'), old = t.hull;
     if (!t.owned.hull.includes(back)) { const price = C.priceOf(t, 'hull', back); t.money -= price; t.st.bought += price; t.owned.hull.push(back); }
@@ -337,10 +366,11 @@ function askTheBreakers(c, t, d) {
 function manage(c, t, rank) {
   const ch = c.champ, d = seatOf(c, t.id), tr = d.traits, rnd = stream(ch.seed, 'shop', ch.s, ch.k, t.id);
   service(c, t, true); if (askTheBreakers(c, t, d)) return;
-  if ((t.need.engine || 0) >= 1 && !t.limiter && !C.ENGINES[t.engine].gov && tr.risk <= 0.8 && t.money + creditLine(d) >= C.EXTRAS.limiter.price) { t.money -= C.EXTRAS.limiter.price; t.limiter = true; t.st.bought += C.EXTRAS.limiter.price; t.need.engine = 0; note(t, `S${ch.s} M${ch.k + 1}: fitted a rev limiter after hurting the engine again.`); }
+  if ((t.need.engine || 0) >= 1 && t.blame !== 'boost' && !t.limiter && !C.ENGINES[t.engine].gov && tr.risk <= 0.8 && t.money + creditLine(d) >= C.EXTRAS.limiter.price) { t.money -= C.EXTRAS.limiter.price; t.limiter = true; t.st.bought += C.EXTRAS.limiter.price; t.need.engine = 0; note(t, `S${ch.s} M${ch.k + 1}: fitted a rev limiter after hurting the engine again.`); }
   const rc0 = running(t), run0 = rc0.meeting + 3 * rc0.fuel, reserve = Math.round(tr.thrift * 20000 + (tr.risk < 0.5 ? 4000 : 0) + tr.sense * run0), budget = t.money - reserve; if (budget < 1500) return;
   let best = null; const settled = skillets(d) && t.engine === 'banshee', consider = (kind, id, price) => { if (price > budget || (settled && (kind === 'engine' || kind === 'hull'))) return; let w = want(c, t, d, kind, id); if (w <= 0.02) return;
     if (c.structural && tr.risk <= 0.8 && (kind === 'engine' || kind === 'turbo') && shaftLoad(t, { [kind]: id }) > Math.max(1 + tr.risk, shaftLoad(t))) { if (price === 1) return; w *= 0.25; } // power the shaft will not carry: a careful crew leaves it in the shed, and is slow to buy it
+    if ((kind === 'engine' || kind === 'turbo') && wiser(t, d, ch)) { const q = strainOf(t, { [kind]: id }); if (q > TOO_MUCH && q > strainOf(t)) return; } // once bitten
     if (c.heat && (kind === 'engine' || kind === 'turbo')) { const q = hotQ(t, { [kind]: id }); if (q > 1.3 && q > hotQ(t)) w *= 1 - Math.min(0.75, 0.6 * tr.sense * Math.max(0, 1.15 - tr.risk) * (q - 1.3)); } // power the cooling will not carry: a good judge who is not reckless thinks twice
     w *= 1 + (1 - tr.sense) * (rnd() * 3 - 1); // a poor judge is swayed by things that are not in the figures
     const rc = kind === 'extra' ? (id === 'forged' ? running({ ...t, forged: true }) : rc0) : kind === 'cool' ? rc0 : running({ ...t, [kind]: id }), dear = Math.max(1, price + 8 * tr.sense * (rc.meeting + 3 * rc.fuel - run0)); // a good judge counts a season of running it; a poor one looks at the ticket

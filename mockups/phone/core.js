@@ -36,11 +36,11 @@ export const onPick = (el, name, fn) => $$(`[data-pick="${name}"] button`, el).f
 const PAGES = {}; export const page = (name, make) => { PAGES[name] = make; };
 let cur = null, here = '', trail = []; const sheets = [], keep = {};
 export const at = () => here;
-const HOME = (r) => r.split('/')[0], NAVOF = { log: 'more', gazette: 'more', free: 'more', online: 'more', settings: 'more', menu: 'more' };
+const HOME = (r) => r.split('/')[0], NAVOF = { log: 'more', gazette: 'more', free: 'more', online: 'more', settings: 'more', menu: 'more', quick: 'more', cup: 'more' }, PORCH = ['menu', 'settings', 'quick', 'cup']; /* the pages that belong to the front page: opening one does not step into the career */
 /** Go to a page. top: straight from the bottom line, so Back leads to the pier. same: the same page drawn again or another part of it, which is not a place to go back to. */
 export function go(to, { top = false, same = false } = {}) {
-  if (locked) return; while (sheets.length) dropSheet(); if (cur && cur.leave) cur.leave(); if (to === 'menu') front = true; const begin = front && to !== 'menu' && to !== 'settings'; if (begin) { front = false; room.enter(); }
-  if (here) keep[here] = $('#page').scrollTop; const stay = same || to === here, from = here; if (top) trail = to === 'pier' ? [] : ['pier']; else if (!stay && here && (here !== 'menu' || to === 'settings')) { const i = trail.lastIndexOf(to); if (i >= 0) trail.length = i; else trail.push(here); }
+  if (locked) return; while (sheets.length) dropSheet(); if (cur && cur.leave) cur.leave(); if (to === 'menu') front = true; const porch = to !== 'menu' && PORCH.includes(HOME(to)), begin = front && !PORCH.includes(HOME(to)); if (begin) { front = false; room.enter(); }
+  if (here) keep[here] = $('#page').scrollTop; const stay = same || to === here, from = here; if (top) trail = to === 'pier' ? [] : ['pier']; else if (!stay && here && (here !== 'menu' || porch)) { const i = trail.lastIndexOf(to); if (i >= 0) trail.length = i; else trail.push(here); }
   here = to; draw(!stay || from !== to ? 0 : keep[to] || 0); guard(); if (begin) room.entered();
 }
 export function redraw() { if (locked) return; if (cur && cur.leave) cur.leave(); draw($('#page').scrollTop); }
@@ -51,7 +51,7 @@ function draw(scroll) {
   if (state.pierIdle && HOME(here) !== 'pier' && HOME(here) !== 'menu') ctxApp.togglePierIdle(); /* her engine is left running at the pier, not carried about */
   const [name, ...rest] = here.split('/'), key = PAGES[here] ? here : PAGES[name + '/' + rest[0]] ? name + '/' + rest[0] : name, make = PAGES[key]; const el = $('#page');
   cur = make ? make(rest.slice(key.split('/').length - 1).join('/')) : { title: 'NOWHERE', html: '<div class="box">There is nothing here.</div>' };
-  $('#app').classList.toggle('bare', !!cur.bare); el.className = cur.flush ? 'flush' : ''; el.innerHTML = cur.html || ''; el.scrollTop = scroll;
+  $('#app').classList.toggle('bare', !!cur.bare); $('#app').classList.toggle('nonav', !!cur.nonav); el.className = cur.flush ? 'flush' : ''; el.innerHTML = cur.html || ''; el.scrollTop = scroll;
   $$('[data-go]', el).forEach((b) => { b.onclick = () => go(b.dataset.go); }); if (cur.wire) cur.wire(el); top(); acts(cur.acts); el.scrollTop = scroll;
   const nav = NAVOF[HOME(here)] || HOME(here), mail = (state.c.trade ? state.c.trade.letters : []).filter((L) => !L.read).length;
   $('#nav').innerHTML = NAV.map(([k, l]) => `<button data-nav="${k}" class="${nav === k ? 'on' : ''}" ${nav === k ? 'aria-current="page"' : ''}>${SIGN[k]}${l}${k === 'shops' && mail ? `<span class="dot">${mail}</span>` : ''}</button>`).join('');
@@ -109,7 +109,7 @@ export function openModal(html, locked) {
 export const closeModal = () => { while (sheets.length && sheets[sheets.length - 1].modal) dropSheet(); };
 
 // ---- the rest of what the game's own screens expect of their shell
-const PLACE = { pier: () => 'pier', workshop: () => (/^boat/.test(here) ? here : 'boat'), journal: () => 'log', garage: () => 'free', online: () => (/^online/.test(here) ? here : 'online'), fishing: () => 'fish', shops: (o) => (o.shop ? 'shops/one/' + o.shop : o.tab === 'letters' ? 'shops/letters' : o.tab === 'deals' ? 'shops/deals' : o.tab === 'shops' ? 'shops/list' : 'shops'), race: (o) => (o.mainTab === 'works' ? 'race/works' : o.mainTab === 'champ' || o.view ? 'race/champ' : o.mainTab === 'ladder' ? 'race/ladder' : /^race\/(champ|ladder)/.test(here) ? here.split('/').slice(0, 2).join('/') : 'race') };
+const PLACE = { quick: () => 'quick', cup: () => 'cup', menu: () => 'menu', pier: () => 'pier', workshop: () => (/^boat/.test(here) ? here : 'boat'), journal: () => 'log', garage: () => 'free', online: () => (/^online/.test(here) ? here : 'online'), fishing: () => 'fish', shops: (o) => (o.shop ? 'shops/one/' + o.shop : o.tab === 'letters' ? 'shops/letters' : o.tab === 'deals' ? 'shops/deals' : o.tab === 'shops' ? 'shops/list' : 'shops'), race: (o) => (o.mainTab === 'works' ? 'race/works' : o.mainTab === 'champ' || o.view ? 'race/champ' : o.mainTab === 'ladder' ? 'race/ladder' : /^race\/(champ|ladder)/.test(here) ? here.split('/').slice(0, 2).join('/') : 'race') };
 /** What the game's own screens expect of their shell, answered by this one. */
 const mine = () => ({ go: (s, o = {}) => go((PLACE[s] || (() => 'pier'))(o)), openModal, closeModal, toast: say, refreshHeader: top, curNav: () => ({ boat: 'workshop', free: 'garage', log: 'journal', fish: 'fishing', shops: 'shops', race: 'race', online: 'online' })[HOME(here)] || 'pier', notifyReview: () => {}, setZenPier: () => {}, openGazette: () => go('gazette'), openFreebuild: () => go('free'), togglePierIdle });
 function togglePierIdle() { const a = ctxApp.getAudio(), on = state.pierIdle = !state.pierIdle; if (!a) return; if (!on) { a.stopPreview({ off: true }); return; } a.resume(); const sp = C.buildSpec(state.c); a.startPreview(sp, { crank: true }); a.updatePreview({ rpm: 920, throttle: 0.08, boost: 0, load: 0.05, torque: 10, speed: 0, immersion: 0, wetLen: 0, shaftDrag: 0, dmg: 0, overboost: 0, cut: false, launched: false, blown: false, stalled: false, crashed: false, slow: 1 }, sp); }
