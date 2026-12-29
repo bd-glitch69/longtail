@@ -171,6 +171,9 @@ export function drawBoatLocal(ctx, b, ppm, t, o) {
   }
   // tiller and driver
   // the driver throws his weight forward to hold the bow down: hips slide a little, shoulders and head go a long way and drop
+  if (K && K.driver && !o.plain && K.driver(ctx, b, liv, fine, { seat: b.xd0, lean, gone: !!o.noDriver, t, speed, deck: (x) => deck(Math.max(0, Math.min(1, x / L + 0.5))), from: [A ? A.front - 0.15 : x0 + ew, A ? 0.72 : y0 + eh * 0.5],
+    below: liv.seat && liv.seat !== 'none' ? (top) => K.put(ctx, 'seat-' + liv.seat, fine, b.xd0 + lean * 0.45, top, liv.seat === 'crate' ? 0.6 : 0.62, liv.seat === 'crate' ? 0.42 : 0.2, 0.5, 0) : null,
+    hair: (x, y, k) => { ctx.save(); ctx.translate(x, y); ctx.scale(k, k); drawHair(ctx, b, liv, 0, 0, o, t, px); ctx.restore(); } })) return; // the painted one, when he is here
   const fwd = lean > 0 ? lean : 0, dx = b.xd0 + lean * 0.45, sh = lean * 0.6, hy = 1.28 - 0.26 * fwd;
   ctx.strokeStyle = '#30343c'; ctx.lineWidth = Math.max(0.06, px); ctx.beginPath(); ctx.moveTo(A ? A.front - 0.15 : x0 + ew, A ? 0.72 : y0 + eh * 0.5); ctx.lineTo(dx + 0.15 + sh * 0.5, 0.95 - 0.1 * fwd + (b.up || 0)); ctx.stroke();
   if (!o.noDriver) { ctx.save(); if (b.up) ctx.translate(0, b.up);

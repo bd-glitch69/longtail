@@ -202,7 +202,7 @@ export function rivalAt(c, i) {
   return o;
 }
 /** What each of them has hung on her. */
-const DRESS = [{ seat: 'cushion', charm: 'bell' }, { pattern: 'lotus', bow: 'naga', garlands: 7 }, { seat: 'crate', charm: 'dog' }, { pattern: 'waves', seat: 'cushion', charm: 'flag' }, { pattern: 'tiger', seat: 'crate' }, { pattern: 'swallow', charm: 'lamp' }, { charm: 'flag', number: '6' }, { pattern: 'scroll', bow: 'naga' }];
+const DRESS = [{ seat: 'cushion', charm: 'bell', top: 'flower', hat: 'straw' }, { pattern: 'lotus', bow: 'naga', garlands: 7, top: 'singlet' }, { seat: 'crate', charm: 'dog', top: 'work' }, { pattern: 'waves', seat: 'cushion', charm: 'flag', vest: 'on' }, { pattern: 'tiger', seat: 'crate', top: 'singlet' }, { pattern: 'swallow', charm: 'lamp', scarf: 'on' }, { charm: 'flag', number: '6', top: 'football' }, { pattern: 'scroll', bow: 'naga', top: 'race', goggles: 'on' }];
 RIVALS.forEach((R, i) => { R.spec.livery = cleanLivery(Object.assign({}, R.spec.livery, LOOKS[i], DRESS[i])); });
 export const SPONSORS = ['Auntie Daeng Duck Eggs', 'Wat Tha Mai Fair', 'Isuzu Dreams Garage', 'Bang Pakong Marine', 'Red Buffalo Tonic', 'Fon Beauty Salon', 'Six Brothers Ice', 'Lucky 9 Batteries'];
 const KEY = 'longtail.career.v1';

@@ -78,10 +78,12 @@ export const blank = (k) => ({ gearRatio: 1, shaftCd: 0.6, steady: 0.7, care: 0.
 // ---------------------------------------------------------------- livery and driver look (paint and hair: scenery only)
 export const HAIR_NAMES = { none: 'None (helmet only)', ponytail: 'Ponytail', mane: 'Mane', mohawk: 'Mohawk', braids: 'Braids', comet: 'Comet (very long)' };
 const LIV_COL = [['hull', 'Hull'], ['stripe', 'Stripe and shirt'], ['trim', 'Trim and beads'], ['engine', 'Engine'], ['helmet', 'Helmet'], ['hairCol', 'Hair'], ['skin', 'Skin']];
-const LIV_DEF = { hull: '#ff2e93', stripe: '#19e3ff', trim: '#ffe14a', engine: '#4d6b3a', helmet: '#f2f2f2', hairCol: '#1a1016', skin: '#c88858', hairStyle: 'none', hairLen: 0.8, hairWild: 0.6, noHelmet: false, pattern: 'darts', number: '', garlands: 5, bow: 'none', seat: 'none', charm: 'none' };
+const LIV_DEF = { hull: '#ff2e93', stripe: '#19e3ff', trim: '#ffe14a', engine: '#4d6b3a', helmet: '#f2f2f2', hairCol: '#1a1016', skin: '#c88858', hairStyle: 'none', hairLen: 0.8, hairWild: 0.6, noHelmet: false, pattern: 'darts', number: '', garlands: 5, bow: 'none', seat: 'none', charm: 'none', top: 'none', hat: 'none', goggles: 'none', scarf: 'none', vest: 'none' };
 export const PATTERN_NAMES = { darts: 'Darts', none: 'Plain', checks: 'Chequers', flames: 'Flames', bands: 'Slanted bands', scales: 'Naga scales', eye: 'Prow eye', lotus: 'Lotus border', scroll: 'Gold scrollwork', waves: 'Waves', tiger: 'Tigers', swallow: 'Swallows' };
 /** What else can be put on her: looks only, like the paint. */
-const FANCY = { bow: ['Bow', { none: 'Garlands only', naga: 'Naga head' }], seat: ['Seat', { none: 'The floor', crate: 'Beer crate', cushion: 'Cushion' }], charm: ['Lucky charm', { none: 'None', dog: 'Nodding dog', bell: 'Brass bell', flag: 'Pennant', lamp: 'Festival bulbs' }] };
+const FANCY = { bow: ['Bow', { none: 'Garlands only', naga: 'Naga head' }], seat: ['Seat', { none: 'The floor', crate: 'Beer crate', cushion: 'Cushion' }], charm: ['Lucky charm', { none: 'None', dog: 'Nodding dog', bell: 'Brass bell', flag: 'Pennant', lamp: 'Festival bulbs' }],
+  top: ['Shirt', { none: 'T-shirt', singlet: 'Singlet', flower: 'Flowered shirt', football: 'Football shirt', work: 'Work jacket', race: 'Race jacket' }], hat: ['On the head', { none: 'Full helmet', open: 'Open helmet', mx: 'Motocross helmet', cap: 'Backwards cap', straw: 'Straw hat', bucket: 'Bucket hat' }],
+  goggles: ['Goggles', { none: 'None', on: 'Goggles' }], scarf: ['Scarf', { none: 'None', on: 'Scarf' }], vest: ['Life jacket', { none: 'None', on: 'Life jacket' }] };
 export const FANCIES = Object.fromEntries(Object.entries(FANCY).map(([k, v]) => [k, Object.keys(v[1])]));
 /** Make any livery object safe and complete (saves and challenge links come from outside). Returns the same object. */
 export function cleanLivery(l) {

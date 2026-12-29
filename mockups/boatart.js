@@ -3,8 +3,8 @@
 import { finish, keyOf } from '../artbench/kit.js';
 import { inferPropId } from '../src/audio-profiles.js';
 import { setBoatArt } from '../src/render.js';
+import { drawDriver, sized } from './driverart.js';
 import { piecesReady } from './enginepic.js';
-import { shrinkPart } from './enginesizes.js';
 
 let P = null; piecesReady().then((p) => { P = p; });
 
@@ -16,9 +16,8 @@ function dyed(p, skin) { const f = skin && finish(skin), brass = finish('brass')
 /** The canvas of a piece at the size next above k (screen pixels to a painted one), or null. */
 function shot(name, skin, k) {
   const p = P && P[name]; if (!p) return null; const id = name + '|' + (skin || ''); let e = kept.get(id);
-  if (e) { kept.delete(id); kept.set(id, e); } else { e = { d: dyed(p, skin), at: [] }; kept.set(id, e); while (kept.size > 60) kept.delete(kept.keys().next().value); }
-  const i = k > 0.5 ? 0 : k > 0.25 ? 1 : 2; if (e.at[i]) return e.at[i]; const z = [1, 0.5, 0.25][i], w = Math.ceil(p.w * z), h = Math.ceil(p.h * z), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  cv.getContext('2d').putImageData(new ImageData(i ? shrinkPart(e.d, p.w, p.h, z, 0, 0, w, h) : e.d, w, h), 0, 0); return (e.at[i] = cv);
+  if (e) { kept.delete(id); kept.set(id, e); } else { e = { d: dyed(p, skin), w: p.w, h: p.h, at: [] }; kept.set(id, e); while (kept.size > 60) kept.delete(kept.keys().next().value); }
+  return sized(e, k);
 }
 /** A piece put down in her own metres, y up: (x, y) is where its point (ax, ay), counted 0 to 1 from the top left, goes; w and h its size; a: turned by this much. */
 function put(ctx, name, fine, x, y, w, h, ax = 0.5, ay = 1, a = 0, skin = '') {
@@ -42,6 +41,8 @@ function once(ctx, b, name, sig, fine, [x0, y0, x1, y1], draw) {
 const colour = (c) => (/^#[0-9a-fA-F]{6}$/.test(c) ? c : '#8a94a0'), GILT = { brass: 1, tug: 1 };
 setBoatArt({
   has: () => !!P, put,
+  /** Whoever is driving her: mockups/driverart.js. */
+  driver: (ctx, b, liv, fine, o) => drawDriver(P, ctx, b, liv, fine, o),
   /** Her side: planks, sheet, poles or weave, in her own colour. path(c) draws the outline of the hull. */
   side(ctx, b, fine, X, ky, FB, path) {
     if (fine < 13 || !P) return; const m = b.spec.hullMat || 'teak', n = P['hull-' + m] ? m : 'teak', skin = (/alu|glass|carbon/.test(n) ? 'paint' : 'matte') + colour(b.spec.livery.hull);
