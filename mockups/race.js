@@ -14,7 +14,7 @@ import { DT, DEG, stateHash, runHeadless, dunked, START } from '../src/sim.js';
 import { alone, makeRun, stepRun } from '../src/solo.js';
 import { heatWord, suited } from '../src/heat.js';
 import { inferEngineId } from '../src/audio-profiles.js';
-import { DISTANCES, PARAMS } from '../src/presets.js';
+import { DISTANCES, PARAMS, SCREWS } from '../src/presets.js';
 import { drawFrame, stepParticles, clearParticles, burst, W, H } from '../src/render.js';
 import { drawPrettyTree } from './atmosphere.js';
 import { felt, raceFine } from './sharp.js';
@@ -239,7 +239,7 @@ function fastForwardToResult(cfg) {
 function runClues(s, k) {
   const b = s.race.boats[k], sp = b.spec, L = (s.logs && s.logs[k] || []).filter((p) => p.x <= s.race.distance + 1 && p.v > 0.5); if (L.length < 6) return null;
   const gr = sp.gearRatio || 1; let lim = 0, slip = 0, ns = 0, air = 0, pk = 0;
-  for (const p of L) { if (p.rpm >= 0.985) lim++; if (p.rpm > pk) pk = p.rpm; if (p.imm < 0.5) air++; const ideal = p.rpm * sp.redline / 60 / gr * sp.propPitch; if (ideal > 1) { slip += Math.max(0, Math.min(1, 1 - p.v / ideal)); ns++; } }
+  for (const p of L) { if (p.rpm >= 0.985 * (sp.limiter && sp.cutAt > 0 ? sp.cutAt : 1)) lim++; if (p.rpm > pk) pk = p.rpm; if (p.imm < 0.5) air++; const ideal = p.rpm * sp.redline / 60 / gr * sp.propPitch; if (ideal > 1) { slip += Math.max(0, Math.min(1, 1 - p.v / ideal)); ns++; } }
   return { peak: Math.round(pk * sp.redline), redline: sp.redline, lim: lim / L.length, slip: ns ? slip / ns : 0, air: air / L.length };
 }
 function buildBoatNotes(s, k) {
@@ -281,7 +281,7 @@ function buildBoatNotes(s, k) {
     notes.push({ rank: 2, cls: 'warn', text: `${nm}: blade roots peaked at ${Math.round(R.struct.pk.blade * 100)}% load${R.struct.bladesLeft < R.struct.blades ? ' (blade lost!)' : ' (held together)'}.`, btn: null, dest: null });
   }
   if (R.maxRpm > b.spec.redline * 1.01) {
-    notes.push({ rank: 2, cls: 'warn', text: `${nm}: peaked at ${Math.round(R.maxRpm)} rpm (over ${b.spec.redline} redline). Add pitch or fit limiter.`, btn: isSpec ? null : 'ADJUST PROP PITCH →', dest: 'workshop:tune' });
+    notes.push({ rank: 2, cls: 'warn', text: `${nm}: peaked at ${Math.round(R.maxRpm)} rpm (over ${b.spec.redline} redline). ${b.spec.limiter && b.spec.cutAt > 1 ? 'The rev limit is set past it: that is wear, every second.' : 'Add pitch or fit limiter.'}`, btn: isSpec ? null : 'ADJUST PROP PITCH →', dest: 'workshop:tune' });
   } else if (R.maxRpm < b.spec.peakTorqueRpm * 0.9 && b.launched && !b.blown && !b.crashed && !b.stalled && !(R.struct && R.struct.drive === 0)) {
     notes.push({ rank: 2, cls: 'warn', text: `${nm}: bogged below torque peak (${Math.round(R.maxRpm)} rpm). Less pitch or diameter.`, btn: isSpec ? null : 'ADJUST PROP PITCH →', dest: 'workshop:tune' });
   }
@@ -291,6 +291,7 @@ function buildBoatNotes(s, k) {
   const cl = runClues(s, k);
   if (cl && (b.status === 'FINISHED' || !b.status)) {
     const why = cl.air > 0.3 ? 'The propeller was out of the water much of the way: the power had nothing to push on. Trim, shaft angle or a calmer river.'
+      : cl.lim > 0.3 && b.spec.limiter && b.spec.cutAt < 1 ? 'It sat against the rev limit you set, short of the redline. Turn the limit back up, or give it more pitch.'
       : cl.lim > 0.3 ? 'It sat at the redline: the engine had more to give than this propeller could use. More pitch, or taller gearing.'
       : cl.slip > 0.5 ? 'The propeller slipped badly: it was spinning far faster than the boat was moving. Less power through more blade, or a hull that lets go of the water.'
       : cl.peak < cl.redline * 0.7 ? 'It never got near its revs: the propeller is too much for this engine. Less pitch, or shorter gearing.' : '';
@@ -829,7 +830,7 @@ function openSlip() {
   const isSpec = fr.isSpec, isTest = fr.isTest;
   const won = w === 0;
   const state = s.ctxApp.state;
-  const lastParam = (PARAMS.find(p => p[0] === state.lastTunedKey) || ['', state.lastTunedKey])[1].split(' (')[0];
+  const lastParam = ([...PARAMS, ...SCREWS].find(p => p[0] === state.lastTunedKey) || ['', state.lastTunedKey])[1].split(' (')[0];
   const prefix = s.replaying ? 'REPLAY · ' : '';
 
   let verdict, verdictCls, subText;

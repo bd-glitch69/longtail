@@ -201,7 +201,7 @@ function drawDyno(canvas, s) { dynoSeen = [canvas, s]; // engine torque against 
 }
 function refresh(keepName) {
   const s = S.spec; if (!keepName && document.activeElement !== $('bname')) $('bname').value = s.name;
-  for (const [k, , , , step, unit] of PARAMS) $('o_' + k).textContent = (+s[k]).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0) + (unit ? ' ' + unit : '');
+  for (const [k, , , , step, unit] of PARAMS) $('o_' + k).textContent = (+s[k]).toFixed(step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0) + (unit ? ' ' + unit : '');
   $('blurb').textContent = s.name + ': ' + (s.blurb || '');
   const d = describe(s); $('stats').textContent = d.text; drawPreview($('preview'), s, d.rest); drawDyno($('dyno'), s); challengeBanner();
   save();

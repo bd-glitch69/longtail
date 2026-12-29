@@ -4,10 +4,10 @@
 import { createRace, buildBoat, torqueNA, holds, propLoad, DEG } from '../src/sim.js';
 import { blank, DISTANCES, PRESETS, PARAMS, cleanLivery, liveryEditor, liveryInput, HAIR_NAMES, FANCIES, PATTERN_NAMES } from '../src/presets.js';
 import { inferEngineId, inferTurboId } from '../src/audio-profiles.js';
-import { buildSpec, TABLES, EXTRAS, GEARBOXES, barn } from '../src/career.js';
+import { buildSpec, cutOf, cutSpan, setCut, TABLES, EXTRAS, GEARBOXES, barn } from '../src/career.js';
 import { EnginePic, wireEngine } from './enginepic.js';
 import { drawDynoCanvas, setDynoLive, wireDyno } from './workshop.js';
-import { KIND_TABS, TUNE_KEYS, catStrip, dynoPanel, loadLine, partHead, partRow, say, sayLine, showTune, tuneRow, wireTune } from './benchui.js';
+import { KIND_TABS, TUNE_KEYS, catStrip, dynoPanel, loadLine, partHead, partRow, places, say, sayLine, showTune, tuneRow, wireTune } from './benchui.js';
 import { mountBoats } from './boats.js';
 import { OUT_H, OUT_W, Outing } from './outing.js';
 import { cleanMods, recipeOf, shape } from '../src/engine-mods.js';
@@ -87,7 +87,7 @@ function stepEngine() {
     if (DY.pulling) { DY.pullT += dt; if (DY.pullT < 0.45) { thrT = 0.08; loaded = true; } else if (DY.pullT < 4.2) { thrT = 1; loaded = true; va = Math.min(24, (DY.pullT - 0.45) * 6.5); } else if (DY.pullT < 5.4) { thrT = 0; } else { DY.pulling = false; const pl = document.getElementById('gPull'); if (pl) { pl.classList.remove('on'); pl.textContent = 'DYNO PULL'; } } }
     else if (DY.wot) thrT = 1;
     DY.thr += (thrT - DY.thr) * 0.14;
-    const cut = !!(s.limiter && DY.rpm > s.redline), thr = cut ? 0 : DY.thr, fric = b.Tpk * (0.05 + 0.09 * DY.rpm / s.redline);
+    const cut = !!(s.limiter && DY.rpm > cutOf(s)), thr = cut ? 0 : DY.thr, fric = b.Tpk * (0.05 + 0.09 * DY.rpm / s.redline);
     if (s.boostBar > 0) { const flow = DY.rpm * (0.35 + 0.65 * thr), tg = s.boostBar * Math.max(0, Math.min(1, (flow - s.spoolRpm * 0.55) / (s.spoolRpm * 0.6))) * thr, tau = tg > DY.boost ? Math.max(0.05, s.turboLag) : 0.2 * s.turboLag + 0.05; DY.boost += (tg - DY.boost) * dt / tau; } else DY.boost = 0;
     const tNA = torqueNA(b, DY.rpm), tGross = tNA * (1 + 0.85 * DY.boost) * thr; let Te = tGross - fric;
     if (DY.rpm < 850) Te += Math.min(b.Tpk * 0.6, (850 - DY.rpm) * 0.4);
@@ -214,9 +214,9 @@ export function renderGarage(host, ctxApp) {
   if (S.tab === 'tune') body = `${setup}${sayLine('gs')}</div>${runsHtml()}`;
   else if (S.tab === 'parts') body = partsHtml();
   else if (S.tab === 'engine') body = recipeOf(bench.id) ? builderHtml(bench) : '<div class="panel mut">This engine does not come apart. Fit one from PARTS.</div>';
-  else if (S.tab === 'numbers') { const G = GROUPS.find((x) => x[0] === S.group) || GROUPS[0], off = (keys) => keys.some((k) => { const v = stock(k), p = PARAMS.find((q) => q[0] === k); return v !== null && Math.abs(v - s[k]) > p[4] * 1.01; });
+  else if (S.tab === 'numbers') { const G = GROUPS.find((x) => x[0] === S.group) || GROUPS[0], off = (keys) => (keys.includes('redline') && cutOf(s) !== s.redline) || keys.some((k) => { const v = stock(k), p = PARAMS.find((q) => q[0] === k); return v !== null && Math.abs(v - s[k]) > p[4] * 1.01; });
     body = `${setup}${sayLine('gs')}</div><div class="panel ws-tune"><div class="row-between g-groups">${`<div class="cat-strip">${GROUPS.map(([k, l, keys]) => `<button class="seg-btn ${G[0] === k ? 'on' : ''}" data-ggroup="${k}">${esc(l)}${off(keys) ? ' <span class="ora" title="Changed from what the parts say">●</span>' : ''}</button>`).join('')}</div>`}<button class="mini ghost" id="gStock" ${off(G[2]) ? '' : 'disabled'} title="Every number in this group as the fitted parts have it">AS THE PARTS HAVE IT</button></div>
-      ${G[0] === 'turbo' && noTurbo ? '<div class="ora sec-txt">No turbo fitted. Fit one under PARTS first.</div>' : ''}${G[2].map(row).join('')}</div>`; }
+      ${G[0] === 'turbo' && noTurbo ? '<div class="ora sec-txt">No turbo fitted. Fit one under PARTS first.</div>' : ''}${G[2].map(row).join('')}${G[0] === 'engine' ? tuneRow('cutAt', { id: 'gs', min: cutSpan(s)[0], max: cutSpan(s)[1], value: cutOf(s), last: S.last === 'cutAt', stock: s.redline, off: s.limiter ? '' : 'Fit a rev limiter first: PARTS, EXTRAS.' }) : ''}</div>`; }
   else body = `<div class="panel"><h3>LIVERY <small>looks only: none of it touches the race</small></h3><div id="gLivBox" class="livbox">${liveryEditor(s.livery)}</div></div>`;
   const oppOpts = `<option value="none" ${S.opp === 'none' ? 'selected' : ''}>Nobody: the river to yourself</option><optgroup label="Yours"><option value="mirror" ${S.opp === 'mirror' ? 'selected' : ''}>A copy of this boat</option><option value="career" ${S.opp === 'career' ? 'selected' : ''}>Your career boat: ${esc(state.c.name)}</option>${lib.slice().reverse().map((b) => `<option value="mine:${esc(b.name)}" ${S.opp === 'mine:' + b.name ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</optgroup><optgroup label="The river's boats">${PRESETS.map((p) => `<option value="${p.key}" ${S.opp === p.key ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`;
   const oldMain = host.querySelector('.ws-main'), place = `${S.tab}:${S.cat}:${S.group}`, keepAt = oldMain && oldMain.dataset.place === place ? oldMain.scrollTop : 0, hostAt = host.scrollTop;
@@ -248,7 +248,7 @@ export function renderGarage(host, ctxApp) {
     </div></div></div>`;
   { const m = host.querySelector('.ws-main'); m.dataset.place = place; m.scrollTop = keepAt; host.scrollTop = hostAt; }
 
-  const q = (x) => host.querySelector(x), all = (x) => host.querySelectorAll(x), redraw = () => renderGarage(host, ctxApp), changed = () => { saveBench(); paintHero(); };
+  const q = (x) => host.querySelector(x), all = (x) => host.querySelectorAll(x), redraw = () => renderGarage(host, ctxApp), changed = () => { saveBench(); paintHero(); const b = q('#gStock'); if (b && b.disabled && GROUPS.some((g) => g[0] === S.group && (g[2].includes(S.last) || (S.last === 'cutAt' && g[0] === 'engine')))) b.disabled = false; /* a moved number can be put back at once */ };
   const note = (t) => { S.note = t; const n = q('#gNote'); if (n) n.textContent = t; };
   all('[data-gtab]').forEach((b) => b.onclick = () => { S.tab = b.dataset.gtab; redraw(); });
   all('[data-ggroup]').forEach((b) => b.onclick = () => { S.group = b.dataset.ggroup; redraw(); });
@@ -260,9 +260,9 @@ export function renderGarage(host, ctxApp) {
   if (q('#gPrev')) q('#gPrev').onclick = () => { const back = S.prev; S.prev = clone(S.spec); S.spec = back; fillGaps(); saveBench(); S.note = `${back.name.replace(/ \*$/, '')} is back on the bench.`; redraw(); };
   all('[data-gfit]').forEach((b) => b.onclick = () => { fitPart(S.cat, b.dataset.gfit); saveBench(); redraw(); });
   all('[data-gx]').forEach((b) => b.onclick = () => { const id = b.dataset.gx; if (id === 'limiter') { s.limiter = !s.limiter; touched(); } else fitExtra(id, !(s.extras && s.extras[id])); saveBench(); redraw(); });
-  const setK = (k, v, exact) => { const step = PARAMS.find((p) => p[0] === k)[4], [min, max] = span(k, stock(k)); s[k] = +Math.max(min, Math.min(max, v)).toFixed(exact ? 4 : step < 0.1 ? 2 : step < 1 ? 1 : 0); S.last = k; touched(); showTune(host, k, s[k]); say(host, 'gs', k); changed(); };
-  wireTune(host, 'gs', (k) => s[k], setK); if (q('#gsSay')) say(host, 'gs', q(`[data-tr="${S.last}"]`) ? S.last : TUNE_KEYS[4]);
-  if (q('#gStock')) q('#gStock').onclick = () => { for (const k of GROUPS.find((x) => x[0] === S.group)[2]) { const v = stock(k); if (v !== null) setK(k, v); } redraw(); };
+  const setK = (k, v, exact) => { if (k === 'cutAt') { const x = setCut(s, v); S.last = k; touched(); showTune(host, k, x); say(host, 'gs', k); changed(); return; } const step = PARAMS.find((p) => p[0] === k)[4], [min, max] = span(k, stock(k)); s[k] = +Math.max(min, Math.min(max, v)).toFixed(exact ? 4 : places(step)); S.last = k; touched(); showTune(host, k, s[k]); say(host, 'gs', k); changed(); };
+  wireTune(host, 'gs', (k) => (k === 'cutAt' ? cutOf(s) : s[k]), setK); if (q('#gsSay')) say(host, 'gs', q(`[data-tr="${S.last}"]`) ? S.last : TUNE_KEYS[4]);
+  if (q('#gStock')) q('#gStock').onclick = () => { for (const k of GROUPS.find((x) => x[0] === S.group)[2]) { const v = stock(k); if (v !== null) setK(k, v); } if (S.group === 'engine') delete S.spec.cutAt; redraw(); };
   const lb = q('#gLivBox'); if (lb) { const ev = (e) => { const r = liveryInput(s.livery, e.target); if (r === 'rebuild') lb.innerHTML = liveryEditor(s.livery); if (r) { saveBench(); paintPreview(); } }; lb.addEventListener('input', ev); lb.addEventListener('click', (e) => { if (e.target.dataset.scheme !== undefined) ev(e); }); }
   q('#gName').oninput = (e) => { s.name = cleanName(e.target.value) || 'Nameless'; touched(); q('#gDirty').textContent = 'NOT SAVED'; saveBench(); };
   q('#gName').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') e.target.blur(); }; /* typing a name is not a launch */
@@ -292,7 +292,7 @@ export function renderGarage(host, ctxApp) {
   if (q('#gHour')) q('#gHour').onchange = (e) => { S.hour = +e.target.value; saveBench(); };
   wireMute(q('#gEngSnd'), ctxApp); q('#gEng').onclick = () => { if (DY.on) stopEngine(true); else startEngine(ctxApp.getAudio()); redraw(); };
   { const rv = q('#gRev'), up = () => { DY.wot = false; }; rv.onpointerdown = (e) => { e.preventDefault(); DY.pulling = false; DY.wot = true; }; rv.onpointerup = rv.onpointerleave = rv.onpointercancel = up; }
-  q('#gPull').onclick = (e) => { if (!DY.on) return; DY.pulling = !DY.pulling; DY.pullT = 0; DY.rpm = 900; DY.boost = 0; DY.wot = false; e.currentTarget.classList.toggle('on', DY.pulling); e.currentTarget.textContent = DY.pulling ? 'PULLING…' : 'DYNO PULL'; };
+  q('#gPull').onclick = (e) => { if (!DY.on) { startEngine(ctxApp.getAudio()); DY.pulling = true; DY.pullT = -0.9; redraw(); return; } /* started first, and given a moment to catch */ DY.pulling = !DY.pulling; DY.pullT = 0; DY.rpm = 900; DY.boost = 0; DY.wot = false; e.currentTarget.classList.toggle('on', DY.pulling); e.currentTarget.textContent = DY.pulling ? 'PULLING…' : 'DYNO PULL'; };
   q('#gTape').onclick = () => { stopEngine(); redraw(); openIdleTape(ctxApp, S.spec); };
   q('#gBench').onclick = () => { stopEngine(); try { localStorage.setItem('longtail.bench.spec', JSON.stringify(s)); } catch (e) { /* the bench opens on its own boat */ } window.open('../bench.html', '_blank'); redraw(); };
   if (ch) {

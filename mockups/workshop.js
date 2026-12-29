@@ -6,7 +6,7 @@ import { tell } from '../src/dyno.js';
 import { initStruct } from '../src/struct.js';
 import { line as shakeLine } from './shakedown.js';
 import { ticketOf } from '../src/reach.js';
-import { DISTANCES, PARAMS, liveryEditor, liveryInput } from '../src/presets.js';
+import { DISTANCES, PARAMS, SCREWS, liveryEditor, liveryInput } from '../src/presets.js';
 import { todName } from '../src/render.js';
 import * as T from '../src/shops.js';
 import { propMan } from '../src/propman.js';
@@ -22,7 +22,7 @@ import { EnginePic, wireEngine } from './enginepic.js';
 import { openHullShop } from './hullshop.js';
 import { openIdleTape } from './idletape.js';
 import { wireMute } from './volume.js';
-import { KIND_TABS, TUNE_KEYS, catStrip, dynoPanel, loadLine, partHead, partRow, say, sayLine, shortName, showTune, tuneRow, wireTune } from './benchui.js';
+import { KIND_TABS, SCREW_KEYS, TUNE_KEYS, catStrip, dynoPanel, loadLine, partHead, partRow, say, sayLine, shortName, showTune, tuneRow, wireTune } from './benchui.js';
 
 let pvRaf = null;
 const out = new Outing(), pic = new EnginePic();
@@ -93,6 +93,7 @@ export function drawDynoCanvas(cv, spec) {
   c.fillRect(X(spec.redline), T, L + pw - X(spec.redline), ph);
   c.strokeStyle = '#c2364a'; c.setLineDash([3, 3]);
   c.beginPath(); c.moveTo(X(spec.redline), T); c.lineTo(X(spec.redline), T + ph); c.stroke();
+  if (spec.limiter && spec.cutAt > 0) { c.strokeStyle = '#ff9d2e'; c.beginPath(); c.moveTo(X(C.cutOf(spec)), T); c.lineTo(X(C.cutOf(spec)), T + ph); c.stroke(); c.fillStyle = '#ff9d2e'; c.textAlign = spec.cutAt > 1.05 ? 'right' : 'left'; c.fillText('LIMIT', X(C.cutOf(spec)) + (spec.cutAt > 1.05 ? -3 : 3), T + 24); c.textAlign = 'left'; } /* where the limiter has been turned to */
   c.setLineDash([]);
 
   const plot = (f, col, lw) => {
@@ -290,7 +291,10 @@ export function renderWorkshop(host, ctxApp) {
       <div class="panel ws-tune">
         <h3><span>SET-UP</span><span class="h-acts">${state.prevTuneUndo ? '<button class="mini ghost" id="wsUndoRestore">UNDO RESTORE</button>' : ''}<button class="mini alt" id="wsCopyTune" title="The whole set-up as text, to paste anywhere">COPY TUNE</button></span></h3>
         ${TUNE_KEYS.map((k) => { const r = C.tuneRange(c, k); return tuneRow(k, { id: 'wt', min: r ? r[0] : undefined, max: r ? r[1] : undefined, value: c.tune[k], last: state.lastTunedKey === k, back: back(k) }); }).join('')}
-        ${loadLine(c.tune)}${sayLine('wt')}
+        <div class="ora sec-txt ws-twist" id="wsTwist">${esc(C.twisted(c))}</div>${loadLine(c.tune)}
+        <h3 class="ws-screws"><span>TURBO &amp; REVS</span></h3>
+        ${SCREW_KEYS.map((k) => { const s = C.screw(c, k); return tuneRow(k, { id: 'wt', min: s.lo, max: s.hi, value: s.v, last: state.lastTunedKey === k, stock: s.stock, off: s.off }); }).join('')}
+        ${sayLine('wt')}
       </div>
       <label class="ws-lane"><span>IN THE OTHER LANE</span><select id="wsLane"><option value="" ${c.testAlone ? '' : 'selected'}>${base ? 'Your baseline' : 'The same boat, until you have a baseline'}</option><option value="none" ${c.testAlone ? 'selected' : ''}>Nobody: the river to yourself</option></select></label>
       <label class="ws-lane"><span>RUN OVER</span><select id="wsDist"><option value="0">The next race on the ladder: ${C.rivalAt(c, c.beaten.findIndex((x) => !x) < 0 ? C.RIVALS.length - 1 : c.beaten.findIndex((x) => !x)).dist} m</option>${DISTANCES.map((d) => `<option value="${d}" ${c.testDist === d ? 'selected' : ''}>${d} m</option>`).join('')}</select></label>
@@ -327,9 +331,9 @@ export function renderWorkshop(host, ctxApp) {
           </div>
           <canvas id="wsPreview" class="ws-preview ws-river" width="${OUT_W}" height="${OUT_H}"></canvas><div class="sec-txt ws-water" id="wsWater"></div>
           <div class="ws-kpis">
-            <div class="kpi-box"><small>Power</small><b>${kw} kW</b></div>
+            <div class="kpi-box"><small>Power</small><b id="wsKw">${kw} kW</b></div>
             <div class="kpi-box"><small>Mass</small><b>${mass} kg</b></div>
-            <div class="kpi-box"><small>kW/t</small><b>${kwt}</b></div>
+            <div class="kpi-box"><small>kW/t</small><b id="wsKwt">${kwt}</b></div>
             <div class="kpi-box" title="How fast she would go if the propeller never slipped, at the redline"><small>No-slip</small><b id="wsNoSlip">${noSlip} km/h</b></div>
           </div>
           ${condStrip}
@@ -379,18 +383,19 @@ export function renderWorkshop(host, ctxApp) {
   host.querySelectorAll('[data-restore]').forEach(b => b.onclick = () => attemptSafeRestore(state.testRuns[+b.dataset.restore], ctxApp, host));
 
   const applyTuneVal = (k, val) => {
-    const [, , dMin, dMax, , unit] = PARAMS.find(p => p[0] === k), r = C.tuneRange(c, k), oldV = c.tune[k];
-    const nextV = Math.max(r ? r[0] : dMin, Math.min(r ? r[1] : dMax, +(Math.round(val * 1000) / 1000)));
-    c.tune[k] = nextV; state.lastTunedKey = k; propSaid = ''; showTune(host, k, nextV);
+    const own = SCREW_KEYS.includes(k), [, , dMin, dMax, , unit] = [...PARAMS, ...SCREWS].find(p => p[0] === k), r = own ? null : C.tuneRange(c, k), oldV = own ? C.screw(c, k).v : c.tune[k];
+    const nextV = own ? C.turn(c, k, val) : Math.max(r ? r[0] : dMin, Math.min(r ? r[1] : dMax, +(Math.round(val * 1000) / 1000)));
+    if (!own) c.tune[k] = nextV; state.lastTunedKey = k; propSaid = ''; showTune(host, k, nextV);
     if (Math.abs(nextV - oldV) > 1e-9) state.lastTuneDelta = { k, txt: `${oldV} → ${nextV} ${unit}` };
     say(host, 'wt', k, state.lastTuneDelta && state.lastTuneDelta.k === k ? esc(state.lastTuneDelta.txt) : '');
     const sp = C.buildSpec(c), ns = host.querySelector('#wsNoSlip'), bl = host.querySelector('#wsBase');
     drawDynoCanvas(host.querySelector('#wsDyno'), sp);
+    { const p = Math.round(sp.engineKw * (1 + 0.85 * sp.boostBar)), a = host.querySelector('#wsKw'), b = host.querySelector('#wsKwt'), t = host.querySelector('#wsTwist'); if (a) a.textContent = `${p} kW`; if (b) b.textContent = Math.round(p / mass * 1000); if (t) t.textContent = C.twisted(c); }
     if (ns) ns.textContent = Math.round((sp.propPitch * sp.redline / 60 / (sp.gearRatio || 1)) * 3.6) + ' km/h';
     if (bl) bl.innerHTML = baseLine();
   };
-  wireTune(host, 'wt', (k) => c.tune[k], applyTuneVal);
-  if (host.querySelector('#wtSay')) say(host, 'wt', TUNE_KEYS.includes(state.lastTunedKey) ? state.lastTunedKey : 'propPitch');
+  wireTune(host, 'wt', (k) => (SCREW_KEYS.includes(k) ? C.screw(c, k).v : c.tune[k]), applyTuneVal);
+  if (host.querySelector('#wtSay')) say(host, 'wt', TUNE_KEYS.includes(state.lastTunedKey) || SCREW_KEYS.includes(state.lastTunedKey) ? state.lastTunedKey : 'propPitch');
 
   const livBox = host.querySelector('#wsLivBox');
   if (livBox) {
@@ -455,7 +460,7 @@ export function renderWorkshop(host, ctxApp) {
     wotBtn.onpointerup = wotBtn.onpointerleave = wotBtn.onpointercancel = () => { wot = false; };
   }
   host.querySelector('#wsPullBtn')?.addEventListener('click', (e) => {
-    if (!engineOn) return;
+    if (!engineOn) { host.querySelector('#wsEngBtn').click(); pulling = true; pullT = -0.7; renderWorkshop(host, ctxApp); return; } // started first, and given a moment to catch
     pulling = !pulling; pullT = 0; wot = false;
     e.currentTarget.classList.toggle('pk', pulling);
     e.currentTarget.classList.toggle('on', pulling);

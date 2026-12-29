@@ -31,7 +31,7 @@ export const priceOf = (b) => C.KINDS.reduce((n, k) => n + ((C.TABLES[k][b[k]] |
 const str = (s, n) => String(s == null ? '' : s).replace(/[^A-Za-z0-9 _.,!?()'\-\u0E00-\u0E7F]/g, '').trim().slice(0, n);
 export const cleanName = (s) => str(s, 24) || 'Nameless';
 const careerOf = (b, name, livery) => { const c = C.newCareer(); for (const k of C.KINDS) c[k] = b[k]; for (const x of Object.keys(C.EXTRAS)) c[x] = (b.extras || []).includes(x); c.driver = 'lek'; c.xp = {}; c.engDmg = {}; c.heat = true; /* the online river is judged with engine heat: every boat on the cooling its own engine has */
-  c.tune = Object.assign({}, c.tune, loadOf(b.tune), Object.fromEntries(Object.entries(b.tune || {}).filter(([k, v]) => k in c.tune && Number.isFinite(+v)).map(([k, v]) => [k, +v]))); c.tune.enginePos = Math.max(0.04, Math.min(0.8, c.tune.enginePos)); c.tune.shaftAngle = Math.max(2, Math.min(30, c.tune.shaftAngle)); C.clampTune(c);
+  c.tune = Object.assign({}, c.tune, C.oddsOf(b.tune), Object.fromEntries(Object.entries(b.tune || {}).filter(([k, v]) => k in c.tune && Number.isFinite(+v)).map(([k, v]) => [k, +v]))); c.tune.enginePos = Math.max(0.04, Math.min(0.8, c.tune.enginePos)); c.tune.shaftAngle = Math.max(2, Math.min(30, c.tune.shaftAngle)); C.clampTune(c);
   c.name = cleanName(name); c.livery = cleanLivery(Object.assign({}, c.livery, livery || {})); return c; };
 /** Judge what a player sent. Returns { ok, why } or { ok, spec, build, cost }. The spec is always rebuilt here, never taken on trust (but for Open, where every number is clamped to its slider). */
 export function judge(ev, sent, week) {
@@ -43,7 +43,7 @@ export function judge(ev, sent, week) {
     for (const k of ['engineId', 'turboId', 'gearboxId', 'shaftId', 'propId', 'hullId']) if (typeof src[k] === 'string' && /^[a-z0-9]{1,16}$/.test(src[k])) spec[k] = src[k]; else delete spec[k];
     for (const k of ['hullMat', 'coreD', 'coreS', 'tubeD', 'tubeK', 'tubeS', 'tubeE', 'tubeRho', 'propBlades', 'propS', 'propTf', 'propInertia', 'freeboard', 'skinShare', 'ribGap', 'transom', 'rocker', 'noseRise', 'deadrise']) if (typeof src[k] === 'number' && Number.isFinite(src[k])) spec[k] = src[k]; else if (typeof src[k] === 'string' && /^[a-z]{1,12}$/.test(src[k])) spec[k] = src[k];
     for (const k of ['freeboard', 'skinShare', 'ribGap', 'transom', 'rocker', 'noseRise', 'deadrise']) if (typeof spec[k] !== 'number') delete spec[k];
-    loadOnto(spec, src); delete spec.heat; heated(spec); return { ok: true, spec, cost: 0 }; }
+    loadOnto(spec, src); if (Number.isFinite(+src.cutAt) && +src.cutAt > 0) spec.cutAt = Math.max(0.7, Math.min(1.2, +src.cutAt)); else delete spec.cutAt; delete spec.heat; heated(spec); return { ok: true, spec, cost: 0 }; }
   const b = sent.build || {}, A = allowed(ev, week);
   for (const k of C.KINDS) if (!A[k].includes(b[k])) return { ok: false, why: `That ${k} is not allowed in ${E.name}.` };
   const extras = [...new Set(Array.isArray(b.extras) ? b.extras : [])]; for (const x of extras) if (!A.extras.includes(x)) return { ok: false, why: `${(C.EXTRAS[x] || {}).name || 'That extra'} is not allowed in ${E.name}.` };

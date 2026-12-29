@@ -351,6 +351,8 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--pink); }
 }
 .tune-row.last { border: 1px solid var(--yel); background: rgba(255,225,74,0.07); }
 .tune-row output { text-align: right; color: var(--yel); font-weight: 700; }
+.ws-tune h3.ws-screws { margin: 8px 0 4px; }
+.ws-twist { min-height: 1.3em; line-height: 1.3; padding-top: 2px; }
 .tune-say { margin-top: 5px; padding: 4px 8px; min-height: 3.1em; box-sizing: border-box; font-size: 11px; line-height: 1.35; background: #070a12; border-left: 2px solid var(--cyan); }
 .qbtn { min-height: 22px; width: 22px; padding: 0; font-size: 10px; border-bottom-width: 1px; }
 /* the engine itself, live, beside the graph: press it and it has all the room */

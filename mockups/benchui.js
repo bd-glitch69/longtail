@@ -1,8 +1,9 @@
 // What the workshop, the shops' counter and the free-build garage have in common: one row for a setting, one row for a part, one engine panel, one tank to float a boat in.
 // Nothing here knows whose boat it is or what anything costs: the screens say that.
+import { REACH } from '../src/career.js';
 import { loadWords } from '../src/hullwork.js';
 import { engineBig, enginePlace } from './enginepic.js';
-import { PARAMS, HINTS } from '../src/presets.js';
+import { PARAMS, SCREWS, HINTS } from '../src/presets.js';
 import { DEG } from '../src/sim.js';
 import { Mooring } from '../src/afloat.js';
 import { esc } from './state.js';
@@ -13,11 +14,13 @@ import { muteWord, muted } from './volume.js';
 /** Where the driver and the sand are, said under the set-up when somebody has moved them. */
 export const loadLine = (o) => { const on = loadWords(o).filter((x) => x[2]); return on.length ? `<div class="mut sec-txt" style="padding-top:4px">${on.map((x) => `${x[0]}: <b class="cy">${x[1]}</b>`).join(' · ')}. Moved in the hull shop.</div>` : ''; };
 export const TUNE_KEYS = ['enginePos', 'shaftLength', 'shaftAngle', 'propDiameter', 'propPitch', 'gearRatio'];
+/** The engine's own screws, in the career workshop: what they may be comes from what is fitted (src/career.js: screw). */
+export const SCREW_KEYS = SCREWS.map((s) => s[0]);
 export const KIND_TABS = [['hull', 'HULLS'], ['engine', 'ENGINES'], ['turbo', 'TURBOS'], ['prop', 'PROPS'], ['gearbox', 'GEARBOXES'], ['shaft', 'SHAFTS'], ['extra', 'EXTRAS']];
 
-const meta = (k) => PARAMS.find((p) => p[0] === k) || [k, k, 0, 1, 0.01, ''];
+const meta = (k) => PARAMS.find((p) => p[0] === k) || SCREWS.find((p) => p[0] === k) || [k, k, 0, 1, 0.01, ''];
 export const shortName = (k) => meta(k)[1].split(' (')[0];
-const places = (step) => (step < 0.1 ? 2 : step < 1 ? 1 : 0);
+export const places = (step) => (step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0);
 /** A setting as it is written, without its unit. A finer number than the slider's step is shown as it is, never rounded away. */
 const written = (k, v) => { const n = places(meta(k)[4]), a = (+v).toFixed(n); return Math.abs(+a - v) < 1e-9 ? a : String(+(+v).toFixed(4)); };
 
@@ -64,9 +67,9 @@ export function partStats(kind, o) {
   if (kind === 'hull') return [`${o.hullLength}m`, `${o.hullMass}kg`, `beam ${o.beam}m`, o.mat];
   if (kind === 'engine') return [`${o.engineKw}kW`, `${o.engineMass}kg`, `${o.redline}rpm`, `blk ×${o.strength}`];
   if (kind === 'turbo') return o.boostBar ? [`+${o.boostBar}bar`, `lag ${o.turboLag}s`, `spool ${Math.round(o.spool * 100)}%`] : ['N/A'];
-  if (kind === 'prop') return [`${o.dMin}–${o.dMax}m`, `p≤${o.pMax}m`, `${o.blades}bl`];
-  if (kind === 'gearbox') return o.gMin === o.gMax ? ['1:1 only'] : [`${o.gMin}–${o.gMax}:1`, `${o.mass}kg`];
-  if (kind === 'shaft') return [`Cd ${o.shaftCd}`, `${o.lenMin}–${o.lenMax}m`];
+  if (kind === 'prop') return [`${REACH.prop(o).d.join('–')}m`, `cast for ${o.pMax}m pitch`, `${o.blades}bl`];
+  if (kind === 'gearbox') return o.gMin === o.gMax ? ['1:1 only'] : [`${REACH.gearbox(o).join('–')}:1`, `${o.mass}kg`];
+  if (kind === 'shaft') return [`Cd ${o.shaftCd}`, `${REACH.shaft(o).join('–')}m`];
   return [];
 }
 /** The strip of kinds over any list of parts. */
@@ -87,7 +90,7 @@ export function dynoPanel(ids, { on, pulling, extra = '', under = '' }) {
   return `<div class="panel ws-dyno"><div class="dyno-acts">
       <button class="${on ? 'pk on' : ''}" id="${ids.eng}">${on ? 'STOP ENGINE' : 'START ENGINE'}</button>
       <button class="sm pk" id="${ids.rev}" title="Hold it and she goes, let go and she coasts" ${on ? '' : 'disabled'}>HOLD: REV</button>
-      <button class="sm ${pulling ? 'pk on' : 'alt'}" id="${ids.pull}" ${on ? '' : 'disabled'}>${pulling ? 'PULLING…' : 'DYNO PULL'}</button><button class="sm ${muted() ? 'alt' : 'ghost'}" id="${ids.eng}Snd" title="All of the game's sound, on or off. The same switch as the one in a race">${muteWord()}</button>${extra}<span class="ora sec-txt dyno-rpm" id="${ids.rpm}"></span></div>
+      <button class="sm ${pulling ? 'pk on' : 'alt'}" id="${ids.pull}" title="Flat out against a load, once through the revs. Starts her first if she is off">${pulling ? 'PULLING…' : 'DYNO PULL'}</button><button class="sm ${muted() ? 'alt' : 'ghost'}" id="${ids.eng}Snd" title="All of the game's sound, on or off. The same switch as the one in a race">${muteWord()}</button>${extra}<span class="ora sec-txt dyno-rpm" id="${ids.rpm}"></span></div>
     ${under}<div class="dyno-two${engineBig()}">${enginePlace(ids.pic)}<div class="dyno-box"><canvas id="${ids.cv}" class="dyno-cv"></canvas></div></div></div>`;
 }
 

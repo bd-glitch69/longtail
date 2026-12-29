@@ -95,6 +95,7 @@ export function buildBoat(spec, laneIdx, now) {
   b.xe = -L / 2 + clamp(spec.enginePos, 0.03, 0.9) * L;
   b.xd0 = b.xf = clamp(b.xe + 1.25, -L / 2 + 0.6, L / 2 - 1.6); if (spec.seatAt > 1.25) b.xd0 = clamp(b.xe + Math.min(spec.seatAt, 20), -L / 2 + 0.6, L / 2 - 1.6); // xf: where the engine's front comes to, wherever he sits
   b.mb = spec.ballast > 0 ? Math.min(spec.ballast, 400) : 0; b.xb = -L / 2 + clamp(Number.isFinite(spec.ballastAt) ? spec.ballastAt : 0.6, 0.04, 0.96) * L;
+  b.cut = spec.limiter && spec.cutAt > 0 ? spec.redline * clamp(spec.cutAt, 0.5, 1.4) : spec.redline; // where her limiter cuts, and what the driver takes for the top: the redline, until somebody moves it
   b.up = b.xd0 > b.xf ? b.keelY(b.xd0 / L + 0.5) - b.keelY(b.xf / L + 0.5) : 0; b.yb = 0.15 + b.keelY(b.xb / L + 0.5); // up where the bow rises, the man and the sand are higher too
   b.leanMin = Math.max(-0.6, -L / 2 + 0.3 - b.xd0); b.leanMax = Math.min(1.0, L / 2 - 0.9 - b.xd0);
   b.pvx = b.xe - 0.45; b.pvy = 0.5;
@@ -197,7 +198,7 @@ function stepBoat(b, lane, t, events) {
 
     // ---- engine, turbo, stress
     const alive = !b.blown && !b.stalled;
-    let thr = b.throttle; const cut = s.limiter && b.rpm > s.redline; if (cut || !alive) thr = 0;
+    let thr = b.throttle; const cut = s.limiter && b.rpm > b.cut; if (cut || !alive) thr = 0;
     const fric = b.Tpk * (0.05 + 0.09 * b.rpm / s.redline);
     if (s.boostBar > 0) {
       const flow = b.rpm * (0.35 + 0.65 * thr), tg = alive ? clamp((flow - 0.55 * s.spoolRpm) / (0.55 * s.spoolRpm), 0, 1) * (0.15 + 0.85 * thr) * s.boostBar : 0;
@@ -273,7 +274,7 @@ export class Driver {
       leanT = (5 + 5 * sk) * e + (0.6 + 1.0 * sk) * om;
       const liftAt = (8 + 10 * rk) * DEG, pred = th + om * (0.15 + 0.25 * sk);
       thrT = 1; if (pred > liftAt) thrT = clamp(1 - (pred - liftAt) / (7 * DEG), 0, 1);
-      const lim = s.redline * (0.95 + 0.08 * rk - 0.02 * kind); if (rpm > lim) thrT *= clamp(1 - (rpm - lim) / (0.05 * s.redline), 0.05, 1);
+      const lim = b.cut * (0.95 + 0.08 * rk - 0.02 * kind); if (rpm > lim) thrT *= clamp(1 - (rpm - lim) / (0.05 * b.cut), 0.05, 1);
       if (imm < 0.25) thrT *= clamp(0.35 + 0.65 * rk - 0.4 * kind, 0.2, 1);
       { const calm = 0.22 + 0.6 * sk, w = om < 0 ? -om : om; if (w > calm) thrT *= clamp(1 - (w - calm) / 0.5, 0.35, 1); } // a hull pitching faster than he is used to makes him lift: skill is how much he can sit through
       { const hot = Math.max(0.1, 0.3 + 1.2 * rk - 0.8 * kind); if (b.ht && b.ht.x > hot) { thrT *= clamp(1 - (b.ht.x - hot) * 0.8, 0.45, 1); b.ht.lift += DT; } } // he has a gauge too: a careful driver eases a hot engine, a reckless one reads it afterwards

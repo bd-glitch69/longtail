@@ -2,7 +2,7 @@
 // A slip here is { id, name, et, d, trap, splits, at, spec, parts?, driver?, chop, wind, water, rt, peak, lim, slip }. Everything shown is read off the run or the boat it was run with:
 // a boat is described by its parts AND its numbers, because in free-build any number can be changed without changing the part.
 import { loadWords, make as makeWork, read as readWork } from '../src/hullwork.js';
-import { TABLES, EXTRAS, kwOf } from '../src/career.js';
+import { TABLES, EXTRAS, cutOf, kwOf } from '../src/career.js';
 import { recipeOf, shape, words } from '../src/engine-mods.js';
 import { PARAMS } from '../src/presets.js';
 import { ENGINE_PROFILES, TURBO_PROFILES, inferEngineId, inferTurboId } from '../src/audio-profiles.js';
@@ -43,7 +43,7 @@ export function tuneText(s) {
   for (const [k, l] of PARTS) { L.push(`${l}: ${full(s, k)}`); const w = k === 'engine' && work(sp); if (w) L.push(`Engine rebuilt as: ${w.shape}`, `Engine work: ${w.work}`); }
   for (const [k, l] of TUNE) L.push(`${l}: ${tuneVal(sp, k)}`);
   for (const [l, t, on] of loadWords(sp)) if (on) L.push(`${l}: ${t}`);
-  L.push(`Rev limiter: ${sp.limiter ? 'yes' : 'no'}`); if (ex.length) L.push(`Extras: ${ex.join(', ')}`);
+  L.push(`Rev limiter: ${sp.limiter ? (sp.cutAt ? `yes, set to ${cutOf(sp)} rpm` : 'yes') : 'no'}`); if (ex.length) L.push(`Extras: ${ex.join(', ')}`);
   L.push(`Driver: ${s.driver ? s.driver.name + ', ' : ''}${num(sp.driverMass)} kg`);
   return L.join('\n');
 }
@@ -65,6 +65,7 @@ export function setupDiff(A, B) {
   const xa = extras(a), xb = extras(b), gone = xa.filter((x) => !xb.includes(x)), come = xb.filter((x) => !xa.includes(x));
   for (const x of gone) { rows.push([x, 'fitted', 'not fitted']); n++; } for (const x of come) { rows.push([x, 'not fitted', 'fitted']); n++; }
   if (!moved.has('engine') && !!a.limiter !== !!b.limiter) { rows.push(['Rev limiter', a.limiter ? 'yes' : 'no', b.limiter ? 'yes' : 'no']); n++; } /* a governed engine brings its own */
+  if (a.limiter && b.limiter && !moved.has('engine') && !same(a.cutAt || 1, b.cutAt || 1)) { rows.push(['Rev limit', `${cutOf(a)} rpm`, `${cutOf(b)} rpm`]); n++; }
   const dn = (s) => (s.driver ? s.driver.name : ''); if (dn(A) !== dn(B)) { rows.push(['Driver', dn(A) || '–', dn(B) || '–']); moved.add('driver'); n++; }
   for (const [k, l] of TUNE) if (!same(a[k] === undefined ? 1 : a[k], b[k] === undefined ? 1 : b[k])) { rows.push([l, tuneVal(a, k), tuneVal(b, k)]); n++; }
   { const x = loadWords(a), y = loadWords(b); x.forEach((r, i) => { if (r[1] !== y[i][1]) { rows.push([r[0], r[1], y[i][1]]); n++; } }); }

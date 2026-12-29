@@ -60,11 +60,11 @@ export const TURBOS = {
   big: { name: 'Lorry turbo', price: 22000, boostBar: 1.6, turboLag: 0.9, spool: 0.52, note: '+1.6 bar and a second of nothing first.' },
   nitrous: { name: 'Whipped-cream charger', price: 5000, boostBar: 0.4, turboLag: 0.1, spool: 0.05, note: '+0.4 bar from the first turn of the crank. A small, instant shove.' },
   compound: { name: 'Compound twins', price: 68000, boostBar: 2.6, turboLag: 0.7, spool: 0.45, note: '+2.6 bar: a small turbo feeding a big one.' },
-  charger: { name: 'Roots supercharger', price: 24000, boostBar: 0.7, turboLag: 0.1, spool: 0.12, note: '+0.7 bar the instant you ask. Belt driven: no waiting.' },
+  charger: { name: 'Roots supercharger', belt: true, price: 24000, boostBar: 0.7, turboLag: 0.1, spool: 0.12, note: '+0.7 bar the instant you ask. Belt driven: no waiting.' },
   twin: { name: 'Twin-scroll turbo', price: 30000, boostBar: 1.2, turboLag: 0.35, spool: 0.4, note: '+1.2 bar and awake early.' },
   leaf: { name: 'Leaf-blower turbo', price: 3000, boostBar: 0.3, turboLag: 0.2, spool: 0.3, note: '+0.3 bar. Safe on almost anything.' },
   marine: { name: 'Tug-boat turbo', price: 38000, boostBar: 2.0, turboLag: 1.4, spool: 0.5, note: '+2.0 bar, eventually. Made for engines that run all day.' },
-  screw: { name: 'Twin-screw blower', price: 52000, boostBar: 1.3, turboLag: 0.1, spool: 0.1, note: '+1.3 bar with no lag at all.' },
+  screw: { name: 'Twin-screw blower', belt: true, price: 52000, boostBar: 1.3, turboLag: 0.1, spool: 0.1, note: '+1.3 bar with no lag at all.' },
   vnt: { name: 'Variable-vane turbo', price: 46000, boostBar: 1.5, turboLag: 0.25, spool: 0.34, note: '+1.5 bar with almost no lag. Off a modern lorry.' },
   jet: { name: 'The Jet Engine Core', price: 110000, boostBar: 3.4, turboLag: 1.8, spool: 0.66, note: '+3.4 bar after two seconds of silence.' },
   rice: { name: 'The Rice Cooker', price: 48000, boostBar: 2.6, turboLag: 1.3, spool: 0.6, note: '+2.6 bar.' },
@@ -122,13 +122,54 @@ export const PROPS = {
 };
 export const TABLES = { hull: HULLS, engine: ENGINES, turbo: TURBOS, shaft: SHAFTS, gearbox: GEARBOXES, prop: PROPS };
 export const KINDS = Object.keys(TABLES), STARTER = { hull: 'sampan', engine: 'pump', turbo: 'none', shaft: 'tube', gearbox: 'direct', prop: 'brass' };
-/** The setup range the fitted parts allow for one tuning value, or null if the part does not limit it. */
-export function tuneRange(c, k) {
+/** How far a part goes in the player's hands. The card (dMin, pMax, gMin...) is what it was made for: the shops, the prop man and the rival crews keep to it.
+ *  Past the card nothing in the workshop says no; the river does. A propeller can be cut down as far as you like and twisted as steep as you like (past its card the blades are weaker: propSAt),
+ *  a shaft sawn short or sleeved longer, a gearbox given other cogs. A propeller made to measure was paid for by its size, so it does not grow; direct drive has no cogs to change. */
+const r05 = (x) => Math.round(x * 20) / 20;
+export const REACH = {
+  prop: (p) => ({ d: [Math.min(0.12, p.dMin), p.work ? p.dMax : +Math.min(0.5, p.dMax * 1.2).toFixed(2)], p: [0.08, 0.9] }),
+  gearbox: (g) => (g.gMin === g.gMax ? [g.gMin, g.gMax] : [Math.max(0.35, r05(g.gMin * 0.7)), Math.min(4, r05(g.gMax * 1.4))]),
+  shaft: (s) => [1.5, s.work ? s.lenMax : +Math.min(6.5, s.lenMax * 1.3).toFixed(1)],
+};
+/** What the blades of a propeller will stand at this pitch. Twisted steeper than it was cast for, the metal has been worked where it is thinnest. */
+export const propSAt = (p, pitch) => (pitch > p.pMax + 1e-9 ? p.propS * p.pMax / pitch : p.propS);
+const reach = (c, k) => (k === 'shaftLength' ? REACH.shaft(SHAFTS[c.shaft]) : k === 'gearRatio' ? REACH.gearbox(GEARBOXES[c.gearbox]) : k === 'propDiameter' ? REACH.prop(PROPS[c.prop]).d : k === 'propPitch' ? REACH.prop(PROPS[c.prop]).p : null);
+/** The screws on the engine: kept in the tune only when somebody has turned them, each as a share of what the part came with. */
+const SCREW = { wastegate: [0.3, 1.6], housing: [0.6, 1.6], cutAt: [0.7, 1.2] };
+export function screwsOf(o) { const out = {}; for (const [k, [a, b]] of Object.entries(SCREW)) { const v = o && o[k] !== null && Number.isFinite(+o[k]) ? +Math.max(a, Math.min(b, +o[k])).toFixed(4) : 1; if (Math.abs(v - 1) > 1e-4) out[k] = v; } return out; }
+/** The same in words: [what, how it is, whether it has been turned]. */
+export function screwWords(o) { const x = screwsOf(o), p = (k) => `${Math.round((x[k] || 1) * 100)}%`; return [['Boost', `${p('wastegate')} of what the part came with`, !!x.wastegate], ['Turbo housing', `${p('housing')} of its size`, !!x.housing], ['Rev limit', `${p('cutAt')} of the redline`, !!x.cutAt]]; }
+/** What a tune holds besides the six settings: where the weight is, and the screws. */
+export const oddsOf = (o) => Object.assign(loadOf(o), screwsOf(o));
+/** One screw as the workshop shows it: { v, lo, hi, stock, off }, in bar, times and rpm; off is why it cannot be turned. */
+export function screw(c, k) {
+  const t = TURBOS[c.turbo], e = engineOf(c) || ENGINES[c.engine], one = k === 'wastegate' ? t.boostBar * (c.intercooler ? 1.12 : 1) : k === 'cutAt' ? e.redline : 1, x = screwsOf(c.tune)[k] || 1, n = k === 'cutAt' ? 0 : 2;
+  const off = k === 'cutAt' ? (e.gov || c.limiter ? '' : 'Fit a rev limiter first: the shops have it under EXTRAS.') : !(t.boostBar > 0) ? 'Fit a turbo first.' : k === 'housing' && t.belt ? 'A supercharger is driven by a belt: it has no housing to change.' : '';
+  const st = k === 'cutAt' ? 50 : 0.05, at = (q) => +(one * q).toFixed(n), even = (q, f) => +(f(one * q / st + (f === Math.ceil ? -1e-6 : 1e-6)) * st).toFixed(n); /* the slider's ends on its own steps */ return off ? { v: at(1), lo: at(1), hi: at(1), stock: at(1), off } : { v: at(x), lo: even(SCREW[k][0], Math.ceil), hi: even(SCREW[k][1], Math.floor), stock: at(1), off };
+}
+/** What to say about a propeller twisted past its card, or nothing. */
+export function twisted(c) { const p = PROPS[c.prop], x = c.tune.propPitch; return x > p.pMax + 1e-9 ? `Twisted past the ${p.pMax} m she was cast for: the blades hold ${Math.round(100 * propSAt(p, x) / p.propS)}% of what they did.` : ''; }
+/** The rev limit of a boat that is only a sheet of numbers (free-build), in rpm, and moving it. */
+export const cutOf = (s) => Math.round(s.redline * (s.cutAt > 0 ? s.cutAt : 1)), cutSpan = (s) => [Math.ceil(s.redline * SCREW.cutAt[0] / 50) * 50, Math.floor(s.redline * SCREW.cutAt[1] / 50) * 50];
+export function setCut(s, rpm) { const x = screwsOf({ cutAt: Math.abs(rpm - s.redline) < 1 ? 1 : rpm / s.redline }).cutAt; if (x) s.cutAt = x; else delete s.cutAt; return cutOf(s); }
+export function turn(c, k, v) { const s = screw(c, k); if (s.off) return s.v; const one = k === 'housing' ? 1 : s.stock, x = Math.abs(v - s.stock) < 1e-9 ? 1 : v / one, w = screwsOf({ [k]: x }); delete c.tune[k]; Object.assign(c.tune, w); return screw(c, k).v; }
+/** What the screws do to her. Boost: below what it is set to, a turbo blows what the gas gives it, so a higher setting is not sooner, only further: full boost comes at more revs, and a lower one at fewer.
+ *  Housing: a small one spins the wheel up early and chokes the engine flat out; a large one the other way about. How much power the choke costs is a round figure, not a measured one. */
+function screwed(c, s) {
+  const x = screwsOf(c.tune), t = TURBOS[c.turbo], w = x.wastegate || 1, h = t.belt ? 1 : x.housing || 1;
+  if (t.boostBar > 0 && w !== 1) { s.boostBar = +(s.boostBar * w).toFixed(3); if (!t.belt) s.spoolRpm = Math.round(s.spoolRpm * (1 + w) / 2); }
+  if (t.boostBar > 0 && h !== 1) { s.spoolRpm = Math.round(s.spoolRpm * h); s.turboLag = +(s.turboLag * h).toFixed(3); s.engineKw = +(s.engineKw * (h < 1 ? 1 - 0.3 * (1 - h) : 1 + 0.06 * (h - 1))).toFixed(2); }
+  if (s.limiter && x.cutAt) s.cutAt = x.cutAt;
+  return s;
+}
+/** The setup range the fitted parts allow for one tuning value, or null if the part does not limit it: as far as it goes for the player, and what is on the card for everybody else. */
+export function tuneRange(c, k) { return isYou(c) ? reach(c, k) : cardRange(c, k); }
+export function cardRange(c, k) {
   const sh = SHAFTS[c.shaft], g = GEARBOXES[c.gearbox], pr = PROPS[c.prop];
   return k === 'shaftLength' ? [sh.lenMin, sh.lenMax] : k === 'gearRatio' ? [g.gMin, g.gMax] : k === 'propDiameter' ? [pr.dMin, pr.dMax] : k === 'propPitch' ? [pr.pMin || 0.08, pr.pMax] : null;
 }
 /** Put a set-up that was written down back on her: also where the driver sat and what sand there was, or that there was none. */
-export function putTune(c, tune) { const t = Object.assign({}, c.tune, tune); loadOnto(t, tune); c.tune = t; return c; }
+export function putTune(c, tune) { const t = Object.assign({}, c.tune, tune); loadOnto(t, tune); for (const k of Object.keys(SCREW)) delete t[k]; c.tune = Object.assign(t, screwsOf(tune)); return c; }
 export function clampTune(c) { for (const k of Object.keys(c.tune)) { const r = tuneRange(c, k); if (r) c.tune[k] = Math.max(r[0], Math.min(r[1], +c.tune[k] || r[0])); } return c; }
 /** Parts that are not in the open catalogue: a shop's own designs (src/shopdata.js) and one-off parts made for one boat (c.custom, kept in the save).
  *  They sit in the same tables, so every rule reads them like any other part, but they are not enumerable: the scrapyard's deals, the rival crews'
@@ -253,19 +294,19 @@ export function heatSpec(spec, on, engine) {
 }
 export function buildSpec(c) {
   const h = HULLS[c.hull], md = modsOf(c), e = md ? engineOf(c) : ENGINES[c.engine], t = TURBOS[c.turbo], d = DRIVERS[c.driver] || DRIVERS.lek, sh = SHAFTS[c.shaft] || SHAFTS.tube, g = GEARBOXES[c.gearbox] || GEARBOXES.direct, pr = PROPS[c.prop] || PROPS.brass;
-  return { name: c.name, blurb: '', hullLength: h.hullLength, hullMass: Math.round(h.hullMass * (c.strip ? 0.85 : 1)), beam: h.beam, engineKw: e.engineKw, engineMass: Math.round(e.engineMass * (c.dryice ? 0.91 : 1)) + (t.boostBar > 0 ? 12 : 0) + g.mass + (sh.mass || 0), redline: e.redline, peakTorqueRpm: e.peakTorqueRpm,
+  return screwed(c, { name: c.name, blurb: '', hullLength: h.hullLength, hullMass: Math.round(h.hullMass * (c.strip ? 0.85 : 1)), beam: h.beam, engineKw: e.engineKw, engineMass: Math.round(e.engineMass * (c.dryice ? 0.91 : 1)) + (t.boostBar > 0 ? 12 : 0) + g.mass + (sh.mass || 0), redline: e.redline, peakTorqueRpm: e.peakTorqueRpm,
     inertia: +(e.inertia * (c.flywheel ? 0.6 : 1) + pr.inertia).toFixed(4), limiter: e.gov || c.limiter, strength: +(e.strength + (c.forged ? 0.8 : 0) + (c.studs ? 0.4 : 0)).toFixed(2), boostBar: +(t.boostBar * (c.intercooler ? 1.12 : 1)).toFixed(2), turboLag: +(t.turboLag * (c.intercooler ? 0.75 : 1) * (md && t.boostBar > 0 ? e.lagMul : 1)).toFixed(3), spoolRpm: Math.round(t.spool * e.redline * (md ? e.spoolMul : 1)), diesel: e.diesel,
     enginePos: c.tune.enginePos, shaftLength: c.tune.shaftLength, shaftAngle: c.tune.shaftAngle, propDiameter: c.tune.propDiameter, propPitch: c.tune.propPitch, gearRatio: c.tune.gearRatio,
     driverMass: d.driverMass, skill: driverSkill(c, c.driver), reckless: d.reckless, steady: num5(d.steady, 0.7), care: num5(d.care, 0.5), livery: MARKS && c.trade ? Object.assign({}, c.livery, { marks: MARKS(c) }) : c.livery, shaftCd: sh.shaftCd, startDamage: c.engDmg[c.engine] || 0,
     // structure (read only when a race has structural failure switched on)
-    hullMat: h.mat, coreD: sh.coreD, coreS: sh.coreS, tubeD: sh.tubeD, tubeK: sh.tubeK, tubeS: sh.tubeS, tubeE: sh.tubeE, tubeRho: sh.tubeRho, propBlades: pr.blades, propS: pr.propS, propTf: pr.propTf, propInertia: pr.inertia,
+    hullMat: h.mat, coreD: sh.coreD, coreS: sh.coreS, tubeD: sh.tubeD, tubeK: sh.tubeK, tubeS: sh.tubeS, tubeE: sh.tubeE, tubeRho: sh.tubeRho, propBlades: pr.blades, propS: propSAt(pr, c.tune.propPitch), propTf: pr.propTf, propInertia: pr.inertia,
     // acoustic metadata (read only by audio engine; never touches physics or stateHash)
     engineId: e.snd || c.engine, turboId: c.turbo, gearboxId: g.snd || c.gearbox, shaftId: sh.snd || c.shaft, propId: pr.snd || c.prop, hullId: c.hull,
     extras: { forged: !!c.forged, intercooler: !!c.intercooler, studs: !!c.studs, strip: !!c.strip, dryice: !!c.dryice, flywheel: !!c.flywheel }, ...(md ? { mods: md } : {}),
     // heat (src/heat.js), only when the career has engine heat switched on. A boat that carries it puts the whole race under it
     ...(c.heat ? { heat: heatOf(ENGINES[c.engine], recipeId(c.engine), md, !!c.intercooler) } : {}),
     ...hullExtras(h), ...loadOf(c.tune), ...(sh.work ? { shaftWork: sh.work, shaftMass: sh.mass } : {}), ...(pr.work ? { propWork: pr.work } : {}),
-    hullWear: (c.wearHull || {})[c.hull] || 0, skinWear: (c.wearSkin || {})[c.hull] || 0, shaftWear: (c.wearShaft || {})[c.shaft] || 0, propWear: (c.wearProp || {})[c.prop] || 0 };
+    hullWear: (c.wearHull || {})[c.hull] || 0, skinWear: (c.wearSkin || {})[c.hull] || 0, shaftWear: (c.wearShaft || {})[c.shaft] || 0, propWear: (c.wearProp || {})[c.prop] || 0 });
 }
 /** Drivers learn the river: +0.01 skill a race with you, up to +0.15. */
 const num5 = (x, d) => (Number.isFinite(x) ? x : d);
@@ -371,7 +412,7 @@ export function whyBlown(boat) {
   const s = boat.spec, over = Math.round(((1 + 0.85 * (s.boostBar || 0)) / s.strength - 1) * 100), [why, much] = [['boost', boat.dmgBoost || 0], ['revs', boat.dmgRev || 0], ['wear', boat.dmgWear || 0]].sort((a, b) => b[1] - a[1])[0];
   if (much <= 0.2) return 'The mechanic says: it was nearly worn out before the start. Mending the wear would have saved it.';
   if (why === 'boost') return s.boostBar > 0 && over > 0 ? `The mechanic says: too much turbo. It makes ${over}% more shove than the block can hold. A smaller turbo, or a stronger block (studs, forged internals).` : 'The mechanic says: more shove than the block can hold. A stronger block would take it (studs, forged internals).';
-  return why === 'revs' ? `The mechanic says: it went over the red line. ${s.limiter ? 'The propeller came out of the water, and it ran away faster than the limiter could catch it.' : 'A rev limiter would have caught it.'}` : 'The mechanic says: worn out, from being held flat out near the red line.';
+  return why === 'revs' ? `The mechanic says: it went over the red line. ${s.limiter && s.cutAt > 1 ? 'Somebody had turned the rev limit up past it.' : s.limiter ? 'The propeller came out of the water, and it ran away faster than the limiter could catch it.' : 'A rev limiter would have caught it.'}` : 'The mechanic says: worn out, from being held flat out near the red line.';
 }
 /** Book the result of a finished race into the career. Returns the lines for the result sheet. */
 export function settle(c, i, race, bet, daily) {
@@ -470,7 +511,7 @@ export function importCareer(code) {
     const clean = (x) => String(x).replace(/[^\w .,:'"!?()\-+/%\u0E00-\u0E7F]/g, '').slice(0, 160), hex = (x, d) => (/^#[0-9a-fA-F]{6}$/.test(x) ? x : d);
     c.name = clean(c.name || n.name).slice(0, 28) || n.name; c.log = (Array.isArray(c.log) ? c.log : []).slice(-200).map(clean);
     c.livery = cleanLivery(Object.assign({}, n.livery, c.livery && typeof c.livery === 'object' ? c.livery : {}));
-    c.tune = Object.assign(loadOf(c.tune), Object.fromEntries(Object.keys(n.tune).map((k) => [k, Number.isFinite(+c.tune[k]) ? +c.tune[k] : n.tune[k]]))); c.engDmg = c.engDmg && typeof c.engDmg === 'object' ? c.engDmg : {}; c.day = Math.max(1, c.day | 0); migrate(c);
+    c.tune = Object.assign(oddsOf(c.tune), Object.fromEntries(Object.keys(n.tune).map((k) => [k, Number.isFinite(+c.tune[k]) ? +c.tune[k] : n.tune[k]]))); c.engDmg = c.engDmg && typeof c.engDmg === 'object' ? c.engDmg : {}; c.day = Math.max(1, c.day | 0); migrate(c);
     const num = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^\w+$/.test(k) && Number.isFinite(+v)).map(([k, v]) => [k, +v]));
     c.xp = num(c.xp); c.engDmg = num(c.engDmg); for (const k of WEARS) c[k] = num(c[k]); c.structural = !!c.structural; if (c.rec) { const et = num(c.rec.et); c.rec = Object.assign({ top: 0, pitch: 0, blown: 0, wrecks: 0, purse: 0, fouls: 0 }, num(c.rec), { et }); }
     c.cup = c.cup && Number.isInteger(c.cup.opp) && RIVALS[c.cup.opp] && Number.isInteger(c.cup.lo) && RIVALS[c.cup.lo + 2] ? { opp: c.cup.opp, lo: c.cup.lo, day: c.cup.day | 0 } : null;

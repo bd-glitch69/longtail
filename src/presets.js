@@ -35,24 +35,31 @@ export const PARAMS = [
   ['peakTorqueRpm', 'Torque peak', 1000, 9000, 100, 'rpm'],
   ['inertia', 'Engine inertia', 0.05, 1.2, 0.01, 'kg m2'],
   ['strength', 'Block strength (x stock torque)', 1, 4, 0.1, ''],
-  ['boostBar', 'Turbo boost', 0, 4, 0.1, 'bar'],
-  ['turboLag', 'Turbo lag', 0.1, 3, 0.1, 's'],
-  ['spoolRpm', 'Turbo spool', 1000, 8000, 100, 'rpm'],
+  ['boostBar', 'Turbo boost', 0, 6, 0.05, 'bar'],
+  ['turboLag', 'Turbo lag', 0.05, 4, 0.05, 's'],
+  ['spoolRpm', 'Turbo spool', 500, 12000, 100, 'rpm'],
   ['hullLength', 'Hull length', 5, 16, 0.25, 'm'],
   ['hullMass', 'Hull mass', 40, 600, 5, 'kg'],
   ['beam', 'Hull beam', 0.6, 2.2, 0.05, 'm'],
   ['enginePos', 'Engine position (0 stern, 1 bow)', 0.04, 0.8, 0.01, ''],
-  ['shaftLength', 'Shaft length', 1.5, 6, 0.1, 'm'],
-  ['shaftAngle', 'Shaft running angle', 2, 30, 0.5, 'deg'],
-  ['propDiameter', 'Propeller diameter', 0.12, 0.5, 0.01, 'm'],
-  ['propPitch', 'Propeller pitch', 0.08, 0.9, 0.01, 'm'],
-  ['gearRatio', 'Reduction gear (engine : prop)', 0.5, 3, 0.05, ': 1'],
+  ['shaftLength', 'Shaft length', 1.5, 8, 0.05, 'm'],
+  ['shaftAngle', 'Shaft running angle', 0, 40, 0.5, 'deg'],
+  ['propDiameter', 'Propeller diameter', 0.1, 0.6, 0.005, 'm'],
+  ['propPitch', 'Propeller pitch', 0.05, 1.2, 0.005, 'm'],
+  ['gearRatio', 'Reduction gear (engine : prop)', 0.3, 4, 0.05, ': 1'],
   ['shaftCd', 'Shaft housing drag (0.6 bare tube, 0.25 faired)', 0.2, 1, 0.05, 'Cd'],
   ['driverMass', 'Driver weight', 40, 140, 1, 'kg'],
   ['skill', 'Driver skill', 0, 1, 0.05, ''],
   ['reckless', 'Driver recklessness', 0, 1, 0.05, ''],
   ['steady', 'Driver steadiness', 0, 1, 0.05, ''],
   ['care', 'Driver care for engines', 0, 1, 0.05, ''],
+];
+
+/** The career workshop's screws on the engine: the same shape as PARAMS. Their ranges come from what is fitted (src/career.js: screw), so the ends written here are only the widest they can be. */
+export const SCREWS = [
+  ['wastegate', 'Boost', 0, 6, 0.05, 'bar'],
+  ['housing', 'Turbo housing (small to large)', 0.6, 1.6, 0.05, '\u00d7'],
+  ['cutAt', 'Rev limit', 500, 16000, 50, 'rpm'],
 ];
 
 /** What each slider does to the machine, for the garage's hover text. */
@@ -66,6 +73,9 @@ export const HINTS = {
   shaftLength: 'Longer reaches the water at a flatter angle but swings the prop further with every pitch.', shaftAngle: 'The angle the driver aims for under way. He trims around it to keep the prop just buried.',
   shaftCd: 'At speed most of the drag is the shaft and skeg in the water, not the hull. A faired housing roughly halves it.',
   propDiameter: 'Load on the engine rises with the 5th power of diameter.', propPitch: 'Distance per turn. More pitch = more top speed if the engine can pull it.', gearRatio: 'Above 1 the prop turns slower than the engine and the engine feels less load. Below 1 is an overdrive: a small prop spun fast sits shallower and drags less shaft through the water.',
+  wastegate: 'How hard the turbo is allowed to blow. The part was sold with a number on it; you can screw it past that. More boost is more torque, later, and more strain and heat in the block.',
+  housing: 'Small: boost comes early and quickly, and the engine is choked at the top. Large: it breathes, and you wait.',
+  cutAt: 'Where the limiter cuts the fuel. Above the redline she revs on, and wears for every second of it.',
   driverMass: 'He is movable ballast: he slides fore and aft to hold the trim.', skill: 'Reaction lag on what he sees and how firmly he corrects.', reckless: 'How much pitch and over-rev he tolerates before lifting, and how high he revs on the line.',
   steady: 'How alike the runs are. Low = brilliant one race and hopeless the next, with a wandering hand on the tiller. Test runs always show the usual self.', care: 'High = shifts early, feeds the throttle in, eases a hot or hurt engine. Low = quicker while it lasts.',
 };

@@ -6,7 +6,7 @@
 // Wear is left out of both boats, the two leave the line on the same tick, and neither boat's wake reaches the other (src/sim.js `together` and `noWake`, used by test runs only).
 // It changes when the player pins another run, and at no other time.
 import { START } from './sim.js';
-import { loadOf, loadWords } from './hullwork.js';
+import { loadWords } from './hullwork.js';
 import { words as workDone } from './engine-mods.js';
 import * as C from './career.js';
 const J = (o) => JSON.parse(JSON.stringify(o)), WEAR = ['startDamage', 'hullWear', 'skinWear', 'shaftWear', 'propWear'];
@@ -18,7 +18,7 @@ export function fresh(spec) { const s = J(spec); for (const k of WEAR) s[k] = 0;
 export function snapshot(c) {
   const d = C.DRIVERS[c.driver] || C.DRIVERS.lek;
   return { v: 1, day: c.day, spec: fresh(C.buildSpec(c)), parts: Object.fromEntries(PARTS.map((k) => [k, { id: c[k], name: (C.TABLES[k][c[k]] || {}).name || c[k] }])),
-    extras: Object.keys(C.EXTRAS).filter((k) => c[k]), tune: Object.assign(Object.fromEntries(TUNES.map((k) => [k, c.tune[k]])), loadOf(c.tune)), driver: { id: c.driver, name: d.name, skill: C.driverSkill(c, c.driver) } };
+    extras: Object.keys(C.EXTRAS).filter((k) => c[k]), tune: Object.assign(Object.fromEntries(TUNES.map((k) => [k, c.tune[k]])), C.oddsOf(c.tune)), driver: { id: c.driver, name: d.name, skill: C.driverSkill(c, c.driver) } };
 }
 /** The pinned baseline, or null if there is none or it cannot be read. */
 export function baselineOf(c) {
@@ -42,6 +42,7 @@ export function changes(b, c, label = (k) => k) {
   for (const k of Object.keys(C.EXTRAS)) if (b.extras.includes(k) !== n.extras.includes(k)) out.push(`${n.extras.includes(k) ? 'with' : 'without'} ${C.EXTRAS[k].name}`);
   if (b.driver.id !== n.driver.id) out.push(`Driver: ${b.driver.name} → ${n.driver.name}`); else if (Math.abs(b.driver.skill - n.driver.skill) > 0.0005) out.push(`${n.driver.name}'s skill: ${Math.round(b.driver.skill * 100)} → ${Math.round(n.driver.skill * 100)}`);
   for (const k of TUNES) if (Math.abs(b.tune[k] - n.tune[k]) > 0.0005) out.push(`${label(k)}: ${b.tune[k]} → ${n.tune[k]}`);
+  { const x = C.screwWords(b.tune), y = C.screwWords(n.tune); x.forEach((r, i) => { if (r[1] !== y[i][1]) out.push(`${r[0]}: ${r[1]} → ${y[i][1]}`); }); }
   { const x = loadWords(b.tune), y = loadWords(n.tune); x.forEach((r, i) => { if (r[1] !== y[i][1]) out.push(`${r[0]}: ${r[1]} → ${y[i][1]}`); }); }
   return out;
 }
