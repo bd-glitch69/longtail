@@ -8,14 +8,14 @@ import { openTeamProfile } from '../bracket.js';
 import { drawDynoCanvas, wireDyno } from '../workshop.js';
 import { renderShops, setShops } from '../shops.js';
 import { sharp } from '../sharp.js';
-import { afloat } from '../../src/afloat.js';
+import { afloat, picture } from '../../src/afloat.js';
 import { engine, float, four, live } from './bench.js';
 import { $, $$, act, baht, ctxApp, esc, go, head, list, onPick, page, pick, redraw, row, say, sheet, state, tag, top } from './core.js';
 import { many, one } from './boat.js';
 
 const c = () => state.c, on = (k, id) => (k === 'extra' ? !!c()[id] : c()[k] === id), mine = (k, id) => (k === 'ready' ? false : k === 'extra' ? !!c()[id] : c().owned[k].includes(id)), rec = (k, id) => { if (k !== 'ready') return k === 'extra' ? C.EXTRAS[id] : C.TABLES[k][id]; const x = Y.stock(c()).find((q) => q.key === id); return x && { name: Y.nameOf(x), price: x.price, x, note: `From ${x.who}. ${x.why}` }; }, priced = (k, id) => k === 'ready' ? { price: rec(k, id).price, due: rec(k, id).price, share: 0 } : C.quote(c(), `buy:${k}:${id}`, mine(k, id) ? 0 : C.priceOf(c(), k, id)), dealOf = (k, id) => C.deals(c()).some((d) => d[0] === k && d[1] === id);
 const tryOn = (k, id) => { if (k === 'ready') return Y.tryReady(c(), rec(k, id).x); const n = Object.assign({}, c(), { tune: Object.assign({}, c().tune) }); n[k === 'extra' ? id : k] = k === 'extra' ? true : id; return C.clampTune(n); };
-const paint = (cv, sp) => { const { x, w, h } = sharp(cv); afloat(x, sp, w / 2 + 6, Math.round(h * 0.62), Math.min(12, (w - 16) / ((sp.hullLength || 9) + 3)), h * 0.38); };
+const paint = (cv, sp) => picture(cv, () => { const { x, w, h } = sharp(cv); afloat(x, sp, w / 2 + 6, Math.round(h * 0.62), Math.min(12, (w - 16) / ((sp.hullLength || 9) + 3)), h * 0.38); });
 const unread = () => (c().trade ? c().trade.letters.filter((L) => !L.read).length : 0);
 const tabs = (t) => `<div class="tabs">${[['', 'PARTS'], ['list', 'YARDS'], ['deals', 'AGREED'], ['letters', `LETTERS${unread() ? ` <span class="pip">${unread()}</span>` : ''}`]].map(([k, l]) => `<button data-tab="shops${k ? '/' + k : ''}" class="${k === t ? 'on' : ''}">${l}</button>`).join('')}</div>`, wt = (el) => $$('[data-tab]', el).forEach((b) => { b.onclick = () => go(b.dataset.tab, { same: true }); });
 const partLine = (k, id) => { const o = rec(k, id), q = priced(k, id), have = c().money, d = dealOf(k, id) && !mine(k, id); return row({ t: esc(o.name), s: `${o.barn ? '<b class="ora">Retired marine engine</b> · ' : ''}${partStats(k, o).slice(0, 4).map(esc).join(' · ') || esc(o.note || '')}${d ? ' <b class="yel">35% off today</b>' : ''}${q.share ? ` <b class="good">${esc(q.who)} pays ${baht(q.share)}</b>` : ''}`, v: on(k, id) ? tag('FITTED', 'yel') : mine(k, id) ? tag('YOURS', 'cy') : `<span class="${q.due > have ? 'dim' : ''}">${baht(q.due)}</span>`, go: `shops/part/${k}/${id}` }); };

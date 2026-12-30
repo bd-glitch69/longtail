@@ -59,8 +59,10 @@ export function stepParticles(race, dt) {
 }
 export function burst(race, k, n, kind) { if (kind > 1 && smokes()) return; /* a blown engine sees to its own */ const b = race.boats[k]; for (let i = 0; i < n; i++) emit(k, b.x + (Math.random() - 0.5) * 3, b.y + Math.random(), b.vx * 0.5 + (Math.random() - 0.5) * 10, 2 + Math.random() * 9, 0.6 + Math.random() * 0.9, kind, 0, kind === 0 ? (Math.random() - 0.5) * 9 : 0, 1.6); }
 
-/** The painted engines (mockups/riverengine.js), when they are there: { on(b, o, t): where hers stands or null, put(ctx, b, place, fine, dx, dy), tips(b): the ends of her pipes }. Without them she has the plain one below. */
+/** The painted engines (mockups/riverengine.js), when they are there: { on(b, o, t): where hers stands or null, put(ctx, b, place, fine, dx, dy), tips(b): the ends of her pipes, coming(b, ask): see engineComing }. Without them she has the plain one below. */
 let ART = null; export function setEngineArt(a) { ART = a; }
+/** For a picture painted once (src/afloat.js): null when there is nothing to wait for, or else what to wait for before painting her again. ask false: only looking, do not have it made. */
+export const engineComing = (b, ask = true) => (ART && ART.coming ? ART.coming(b, ask) : null);
 function drawArt(ctx, b, A, o, t, fine) {
   const s = b.spec, px = 1 / fine, f = o.rpm > 400 ? Math.min(1.15, o.rpm / Math.max(1000, s.redline)) : 0, amp = f ? 0.006 + 0.011 * f : 0, dx = amp * 0.6 * Math.sin(t * (31 + 60 * f) + b.lane), dy = amp * Math.sin(t * (43 + 90 * f) + b.lane * 2); // it trembles on its mounts
   ctx.fillStyle = '#23262d'; ctx.fillRect(A.back - 0.12, 0.3, A.front - A.back + 0.24, 0.07);
@@ -114,7 +116,7 @@ export function drawBoatLocal(ctx, b, ppm, t, o) {
   const R = s.propDiameter / 2, flick = o.rpm > 400 ? ((t * 30) | 0) % 2 : 0;
   { const bl = st ? st.bladesLeft / st.blades : 1, hh = R * (flick ? 1 : 0.6); ctx.fillStyle = flick ? '#ffe9a8' : '#c9a227'; if (!(K && K.prop(ctx, b, fine, sx, sy, R, Math.atan2(ey - sy, ex - sx), o.rpm > 400 ? t * 11.3 + b.lane * 0.3 : 0.04, o.rpm > 400, bl)) && bl > 0) ctx.fillRect(sx - 0.07, sy - hh * (bl < 1 ? 0.25 : 1), Math.max(0.1, px * 2), hh * (bl < 1 ? 1.25 : 2)); } // a lost blade leaves it lopsided
   }
-  const A = ART && !o.still && !o.plain ? ART.on(b, o, t) : null; if (A) drawArt(ctx, b, A, o, t, Math.hypot(tr.a, tr.b)); // the real engine stands in the boat, so her side comes in front of its feet
+  const A = ART && !o.bare && !o.plain ? ART.on(b, o, t) : null; /* bare: her engine is on its way, so none is drawn */ if (A) drawArt(ctx, b, A, o, t, Math.hypot(tr.a, tr.b)); // the real engine stands in the boat, so her side comes in front of its feet
   if (b.mb) { const n = Math.max(1, Math.round(b.mb / 20)), row = Math.min(4, n), top = deck(b.xb / L + 0.5); for (let k = 0; k < n; k++) { const x = b.xb + (k % row - (row - 1) / 2) * 0.36 + (((k / row) | 0) % 2) * 0.12, y = top + 0.03 + ((k / row) | 0) * 0.14; if (K && K.put(ctx, 'aboard-sandbag', fine, x, y - 0.1, 0.42, 0.226)) continue; ctx.fillStyle = k % 2 ? '#c9b27e' : '#b59b66'; ctx.beginPath(); ctx.ellipse(x, y, 0.2, 0.09, 0, 0, 6.3); ctx.fill(); } } // bags of sand, showing over her side
   // hull
   const outline = (c) => { c.beginPath(); c.moveTo(X(0) - 0.15, ky(0) + 0.12);
@@ -155,7 +157,7 @@ export function drawBoatLocal(ctx, b, ppm, t, o) {
     ctx.strokeStyle = cols[k]; ctx.lineWidth = Math.max(0.07, px); ctx.beginPath(); ctx.moveTo(gx - k * 0.05, gy); ctx.lineTo(gx - k * 0.05 - len * sw * 0.9 + wob, gy - len * (1 - sw * 0.7) + wob); ctx.stroke(); }
   // engine: block, head, headers, turbo
   const es = Math.sqrt(s.engineMass / 150), ew = 0.95 * es, eh = 0.55 * es, x0 = b.xe - ew / 2, y0 = 0.5;
-  if (!A) {
+  if (!A && !o.bare) {
   ctx.fillStyle = '#23262d'; ctx.fillRect(x0 - 0.1, 0.36, ew + 0.2, 0.16);
   ctx.fillStyle = liv.engine; ctx.fillRect(x0, y0, ew, eh);
   const E = engineLook(s); if (E) for (let q = 1, n = E.pair; q < n; q++) { ctx.fillStyle = '#23262d'; ctx.fillRect(x0 + ew * q / n - 0.03, y0, 0.06, eh); } // coupled engines: one block after another

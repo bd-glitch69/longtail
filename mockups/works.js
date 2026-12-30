@@ -4,7 +4,7 @@ import * as CH from '../src/champ.js';
 import * as F from '../src/factory.js';
 import * as RV from '../src/river.js';
 import * as T from '../src/shops.js';
-import { afloat } from '../src/afloat.js';
+import { afloat, picture } from '../src/afloat.js';
 import { sharp } from './sharp.js';
 import { DIST, worksSpec } from '../src/works-boats.js';
 import { baht, esc } from './state.js';
@@ -77,6 +77,6 @@ export function wireWorks(host, ctxApp, redraw) {
       <table class="tbl"><tr><td>Works races</td><td class="r">${s ? `${s.w} won of ${s.st}, ${s.wr} wrecks, ${s.ab} stood down` : 'none'}</td></tr><tr><td>Rounds won, titles</td><td class="r">${s ? `${s.wins}, ${s.titles}` : '0, 0'}</td></tr><tr><td>Fastest seen</td><td class="r">${s && s.top ? s.top + ' km/h' : '-'}</td></tr><tr><td>All races in the book</td><td class="r">${h.wins} won of ${h.starts}</td></tr></table>
       <div class="sec-txt" style="margin-top:5px">${h.employers.slice(-6).map((e) => `${esc(e.team)}, season ${e.from}${e.to !== null && e.to !== undefined ? (e.to > e.from ? ' to ' + e.to : '') : ' on'}: ${e.wins || 0} of ${e.starts || 0}`).join('<br>')}</div><div style="text-align:right;margin-top:8px"><button class="sm ghost" id="mnX">CLOSE</button></div>`);
     document.getElementById('mnX').onclick = closeModal; document.getElementById('mnFol').onclick = () => { W.follow = W.follow === d.id ? null : d.id; closeModal(); again(); }; });
-  host.querySelectorAll('[data-boat]').forEach((cv) => { const p = F.pack(cv.dataset.boat), t = W.teams[p.id], sp = worksSpec(p, p.marks[t.m].v, [66, 0.8, 0.4], {}, p.boat), { x, w, h } = sharp(cv); afloat(x, sp, w / 2 + 6, Math.round(h * 0.62), Math.min(12, (w - 28) / ((sp.hullLength || 9) + 3)), h * 0.38); });
+  host.querySelectorAll('[data-boat]').forEach((cv) => { const p = F.pack(cv.dataset.boat), t = W.teams[p.id], sp = worksSpec(p, p.marks[t.m].v, [66, 0.8, 0.4], {}, p.boat); picture(cv, () => { const { x, w, h } = sharp(cv); afloat(x, sp, w / 2 + 6, Math.round(h * 0.62), Math.min(12, (w - 28) / ((sp.hullLength || 9) + 3)), h * 0.38); }); });
 }
 void C;

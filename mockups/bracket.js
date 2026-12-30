@@ -3,7 +3,7 @@ import * as C from '../src/career.js';
 import * as CH from '../src/champ.js';
 import * as RV from '../src/river.js';
 import { runHeadless } from '../src/sim.js';
-import { afloat } from '../src/afloat.js';
+import { afloat, picture } from '../src/afloat.js';
 import { sharp } from './sharp.js';
 import * as T from '../src/shops.js';
 import { worksHtml, wireWorks, setWorksView } from './works.js';
@@ -39,16 +39,17 @@ const kwKg = (c, id) => {
   return `${Math.round(sp.engineKw * (1 + 0.85 * sp.boostBar))}kW · ${Math.round(sp.hullMass + sp.engineMass + sp.driverMass + (sp.ballast || 0))}kg`;
 };
 
-function paintMini(cv, spec) {
-  if (!cv) return;
+const paintMini = (cv, spec) => cv && picture(cv, () => mini(cv, spec));
+function mini(cv, spec) {
   const { x: ctx, w: MW, h: MH } = sharp(cv);
   ctx.clearRect(0, 0, MW, MH);
   afloat(ctx, spec, MW / 2 + 6, Math.round(MH * 0.62), Math.min(10, (MW - 28) / ((spec.hullLength || 9) + 3)), MH * 0.38);
 }
 
 /** The boat on the river, as large as the box it is in allows. */
-function paintLane(cv, spec) {
-  if (!cv) return; const w = 260, h = Math.max(80, Math.min(230, Math.round(w * (cv.clientHeight || 85) / (cv.clientWidth || 260)))); const { x } = sharp(cv, w, h);
+const paintLane = (cv, spec) => cv && picture(cv, () => lane(cv, spec));
+function lane(cv, spec) {
+  const w = 260, h = Math.max(80, Math.min(230, Math.round(w * (cv.clientHeight || 85) / (cv.clientWidth || 260)))); const { x } = sharp(cv, w, h);
   const y = Math.round(h * 0.62), z = Math.min(24, (w - 26) / ((spec.hullLength || 9) + 3));
   const sky = x.createLinearGradient(0, 0, 0, y); sky.addColorStop(0, '#3a1d4a'); sky.addColorStop(1, '#d46a3a'); x.fillStyle = sky; x.fillRect(0, 0, w, y); x.fillStyle = '#1e3028'; for (let q = 4; q < w; q += 19) x.fillRect(q, y - 5 - ((q * 7) % 9), 11, 5 + ((q * 7) % 9));
   x.fillStyle = '#17513f'; x.fillRect(0, y, w, h - y); x.fillStyle = 'rgba(255,215,160,0.10)'; for (let r = y + 6; r < h; r += 7) for (let q = (r * 17) % 30; q < w; q += 38) x.fillRect(q, r, 15, 1);

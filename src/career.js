@@ -6,6 +6,7 @@ import { B_PETITION } from './names.js';
 import { seatIn, skillOf } from './drivers.js';
 import { pace, ticketOf } from './reach.js';
 import { hullExtras, loadOf, loadOnto, make as makeWork, read as readWork } from './hullwork.js';
+import { guest } from './strangers.js';
 import { recipeOf, cleanMods, modded, billOf, costOf, heatOf } from './engine-mods.js';
 const P = Object.fromEntries(PRESETS.map((p) => [p.key, p])), mod = (p, o) => Object.assign(JSON.parse(JSON.stringify(p)), o);
 
@@ -360,13 +361,14 @@ export function challenger(c) {
   const first = pick(['Uncle', 'Captain', 'Young', 'Old', 'Lucky', 'Sergeant', 'Auntie', 'Professor']), last = pick(['Noi', 'Somsak', 'Wichai', 'Malee', 'Prasit', 'Kanya', 'Boonmee', 'Lamai']);
   const boat = pick(['River Ghost', 'Durian Express', 'Som Tam Rocket', 'Tuk-Tuk Missile', 'Mad Carp', 'Naga Breath', 'Monsoon Baby', 'Gecko', 'Sticky Rice', 'Ninety Baht']);
   const cols = ['#ff2e93', '#19e3ff', '#ffe14a', '#ff7a1a', '#b6ff1a', '#f2f2f2', '#16161c', '#8a5cff', '#2e6fb5', '#e8452c'];
-  const D = kw < 50 ? 0.27 : kw < 130 ? 0.21 + r() * 0.06 : 0.2 + r() * 0.08, spec = { name: boat, engineId: engId, turboId: tbId, hullId, hullMat: hl.mat, hullLength: hl.hullLength, hullMass: hl.hullMass + Math.round(r() * 40), beam: hl.beam, engineKw: e.engineKw, engineMass: e.engineMass, redline: e.redline, peakTorqueRpm: e.peakTorqueRpm,
+  const D = kw < 50 ? 0.27 : kw < 130 ? 0.21 + r() * 0.06 : 0.2 + r() * 0.08, made = { name: boat, engineId: engId, turboId: tbId, hullId, hullMat: hl.mat, hullLength: hl.hullLength, hullMass: hl.hullMass + Math.round(r() * 40), beam: hl.beam, engineKw: e.engineKw, engineMass: e.engineMass, redline: e.redline, peakTorqueRpm: e.peakTorqueRpm,
     inertia: e.inertia, limiter: e.gov || r() < 0.6, strength: e.strength + (r() < 0.3 ? 0.8 : 0), boostBar: t.boostBar, turboLag: t.turboLag, spoolRpm: Math.round(t.spool * e.redline), diesel: e.diesel, enginePos: +(0.1 + r() * 0.25).toFixed(2), shaftLength: +(2.8 + r() * 1).toFixed(1),
     shaftAngle: Math.round(7 + r() * 6), propDiameter: +D.toFixed(2), propPitch: +(D * (0.85 + r() * 0.7)).toFixed(2), gearRatio: 1, driverMass: Math.round(50 + r() * 40), skill: +(0.4 + r() * 0.55).toFixed(2), reckless: +(0.15 + r() * 0.8).toFixed(2), steady: +(0.15 + r() * 0.8).toFixed(2), care: +(0.05 + r() * 0.9).toFixed(2),
     livery: { hull: pick(cols), stripe: pick(cols), trim: pick(cols), engine: pick(cols), helmet: pick(cols) } };
+  const who = guest(c.day, lvl), spec = who ? who.aboard(made) : made, power = spec.engineKw * (1 + 0.85 * spec.boostBar);
   const n = hash32('long river', c.day) % 10, dist0 = pick([100, 200, 200, 300]), wants = n < 3 ? longRun(spec, n < 1 && lvl >= 3 ? 1600 : lvl >= 2 ? 800 : 0) : 0, dist = Math.min(wants, ticketOf(c)) || dist0; // some days it is a long one, if you have earned it on a shakedown run
-  const purse = Math.round((1500 + kw * 60) * (dist === 1600 ? 1.6 : dist === 800 ? 1.3 : 1) / 100) * 100;
-  return { name: first + ' ' + last, boat, dist, purse, entry: Math.round(purse * 0.1 / 50) * 50, spec, say: "'Built it myself. Mostly.'", daily: true, ...(wants > dist ? { wants } : null) };
+  const purse = Math.round((1500 + power * 60) * (dist === 1600 ? 1.6 : dist === 800 ? 1.3 : 1) / 100) * 100;
+  return { name: who ? who.name : first + ' ' + last, boat: spec.name, dist, purse, entry: Math.round(purse * 0.1 / 50) * 50, spec, say: who ? `'${who.say}'` : "'Built it myself. Mostly.'", daily: true, ...(wants > dist ? { wants } : null) };
 }
 /** The scrapyard has three parts in cheap each day: 35% off, chosen by the day number alone. Returns [[kind, id], ...]. */
 export function deals(c) {

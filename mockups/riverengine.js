@@ -16,7 +16,7 @@ const PER_M = 150, LONGEST = 2.6, LEAST = 0.62, FLOOR_Y = 0.33;
 
 // ---- putting them together, in a worker where there is one
 const made = new Map(), waiting = new Map(); let worker, told = false, next = 1, broken = false; // made: order -> the engine, null for one that could not be made
-const settle = (key, e) => { waiting.delete(key); made.set(key, e); while (made.size > 10) made.delete(made.keys().next().value); };
+const settle = (key, e) => { const q = waiting.get(key); waiting.delete(key); made.set(key, e); while (made.size > 10) made.delete(made.keys().next().value); if (q) q.tell(); };
 function onPage(key, look, P) { let e = null; try { e = ready(assemble(look, P), FLOOR); } catch (er) { console.warn('this engine could not be drawn:', er); } settle(key, e); }
 function gang(P) {
   if (worker === undefined) { worker = null; try { worker = new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' }); } catch (e) { broken = true; }
@@ -25,7 +25,7 @@ function gang(P) {
   if (worker && !told) { told = true; worker.postMessage({ pieces: P }); } return worker;
 }
 function order(key, look) {
-  if (made.has(key) || waiting.has(key)) return; const q = { look, id: 0 }; waiting.set(key, q);
+  if (made.has(key) || waiting.has(key)) return; const q = { look, id: 0 }; q.done = new Promise((r) => { q.tell = r; }); waiting.set(key, q);
   piecesReady().then((P) => { if (!P) { settle(key, null); return; } const w = broken ? null : gang(P); if (w) { q.id = next++; w.postMessage({ id: q.id, look }); } else onPage(key, look, P); });
 }
 
@@ -49,10 +49,10 @@ class Aboard {
 
 // ---- which engine is on which boat
 const ON = new WeakMap(), pool = new Map(); // boat -> { look, art, at }; the pool keeps an engine for the next boat of the same build in the same lane
-function recordOf(b) {
+function recordOf(b, ask = true) {
   let r = ON.get(b); if (!r) { r = { key: '', art: null, at: -1e9, fit: null }; ON.set(b, r); } const now = performance.now();
   if (now - r.at > 250) { r.at = now; const look = lookOf(b.spec), key = JSON.stringify(look); if (key !== r.want) { r.want = key; r.look = look; } }
-  if (r.want !== r.key) { if (made.has(r.want)) { const e = made.get(r.want), id = b.lane + '|' + r.want; let a = pool.get(id); if (e && (!a || a.e !== e)) a = new Aboard(e, b.spec); if (a) { pool.delete(id); pool.set(id, a); a.spec = b.spec; a.clock = null; while (pool.size > 4) pool.delete(pool.keys().next().value); } r.art = e ? a : null; r.key = r.want; r.fit = null; } else order(r.want, r.look); }
+  if (r.want !== r.key) { if (made.has(r.want)) { const e = made.get(r.want), id = b.lane + '|' + r.want; let a = pool.get(id); if (e && (!a || a.e !== e)) a = new Aboard(e, b.spec); if (a) { pool.delete(id); pool.set(id, a); a.spec = b.spec; a.clock = null; while (pool.size > 4) pool.delete(pool.keys().next().value); } r.art = e ? a : null; r.key = r.want; r.fit = null; } else if (ask) order(r.want, r.look); }
   return r;
 }
 /** Where it stands in her, in her own metres: the crank at the head of the drive shaft, and the front of it no further on than the driver, unless that would make it a toy: then the driver stands beside it. */
@@ -65,6 +65,7 @@ setEngineArt({
   on(b, o, t) { const r = recordOf(b); if (!r.art) return null; const f = fitOf(b, r); r.art.step(o.clock === undefined ? t : o.clock, o); return f; },
   /** ctx is in her own metres, y up; fine: the screen's pixels to a metre. */
   put(ctx, b, f, fine, dx, dy) { const a = ON.get(b).art, q = a.shot(fine * f.m), sm = ctx.imageSmoothingEnabled; ctx.save(); ctx.translate(f.x + dx, f.y + dy); ctx.scale(f.m / q.k, -f.m / q.k); ctx.imageSmoothingEnabled = true; ctx.drawImage(q.cv, 0, 0); ctx.imageSmoothingEnabled = sm; ctx.restore(); },
+  coming(b, ask) { const r = recordOf(b, ask), q = waiting.get(r.want); return r.key === r.want ? null : q ? q.done : true; },
   tips(b) { const r = ON.get(b); return r && r.art ? fitOf(b, r).tips : null; },
 });
 /** A boat that takes another's place on the water keeps the engine she was drawn with until her own is ready. */

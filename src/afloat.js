@@ -1,7 +1,7 @@
 // A boat tied up, in the picture's own river (src/wake.js): the menu, the pier and the workshop. She floats on the water she displaces, rocks on the waves that reach her and sends out rings of her own.
 import { Lane, buildBoat, DEG, G } from './sim.js';
 import { Water, Moored, sinkOf } from './wake.js';
-import { drawBoatLocal, halfUnder, lapping, reflect, hullAt } from './render.js';
+import { drawBoatLocal, engineComing, halfUnder, lapping, reflect, hullAt } from './render.js';
 
 export class Mooring {
   /** W wide, water from y0 to H; her waterline at y, her middle at x; pz pixels to a metre of the river's width. All in the picture's own pixels. */
@@ -32,9 +32,24 @@ export class Mooring {
   }
 }
 
+// ---- pictures painted once. A boat's real engine takes a moment to put together, so she is painted at once without it, and again when it has come. They take turns, so that a list of sixteen never stands in front of a race.
+const TURN = new WeakMap(), LINE = []; let owed = null, look = false, busy = false;
+const once = (paint, only) => { owed = []; look = only; try { paint(); return owed; } finally { owed = null; look = false; } };
+/** Paint a canvas that has such boats on it (afloat, below). paint draws the whole of it. done: called when nothing is missing any more. The latest order for a canvas is the one that counts, and one that has left the page is forgotten. first: it goes to the front of the line. */
+export function picture(cv, paint, done, first = false) {
+  const q = { cv, paint, done, turn: {} }; TURN.set(cv, q.turn); if (busy && !once(paint, true).length) { if (done) done(cv); return; } if (first) LINE.unshift(q); else LINE.push(q); if (!busy) serve();
+}
+async function serve() {
+  busy = true; for (let q; (q = LINE.shift());) try {
+    for (let n = 0; n < 4; n++) {
+      if (TURN.get(q.cv) !== q.turn || (n && !q.cv.isConnected)) break; const c = q.cv.getContext('2d'); c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, q.cv.width, q.cv.height); c.restore();
+      if (n === 3) { q.paint(); break; } const L = once(q.paint, false); if (!L.length) { if (q.done) q.done(q.cv); break; } await Promise.all(L); }
+  } catch (e) { console.warn('this picture could not be painted:', e); } busy = false;
+}
+
 /** A small still picture of a boat on flat water: she sits as deep and as level as she would. y is the waterline. */
 export function afloat(ctx, spec, x, y, ppm, deep, o = {}) {
-  const b = buildBoat(spec, 0); new Moored(b); x += b.cgx * ppm; const sink = sinkOf(b, () => 0), half = (b.L / 2 + b.spec.shaftLength + 1) * ppm, by = y - (b.y - sink) * ppm, all = Object.assign({ th: b.th, vy: 0, alpha: (spec.shaftAngle || 8) * DEG, lean: 0, rpm: 0, speed: 4, still: true }, o);
+  const b = buildBoat(spec, 0); new Moored(b); x += b.cgx * ppm; const sink = sinkOf(b, () => 0), half = (b.L / 2 + b.spec.shaftLength + 1) * ppm, by = y - (b.y - sink) * ppm, all = Object.assign({ th: b.th, vy: 0, alpha: (spec.shaftAngle || 8) * DEG, lean: 0, rpm: 0, speed: 4, still: true }, o), late = owed && engineComing(b, !look); if (late) { owed.push(late); all.bare = true; }
   reflect(ctx, x, y, half, Math.max(1, Math.round(Math.min(deep, 2.4 * ppm))), (m) => { m.translate(0, (b.y - sink) * ppm); m.scale(ppm, ppm); m.rotate(b.th); m.translate(-b.cgx, -b.cgy); drawBoatLocal(m, b, ppm, 0.2, all); }, (d) => 0.05 * Math.sin(d * 1.9));
   halfUnder(ctx, x - half, x + half, () => y, () => { ctx.translate(x, by); ctx.scale(ppm, -ppm); ctx.rotate(b.th); ctx.translate(-b.cgx, -b.cgy); drawBoatLocal(ctx, b, ppm, 0.2, all); });
   lapping(ctx, x - half, x + half, () => y, hullAt(b, x, by, ppm), 0.4, 0.2, (px) => (px - x) / ppm); return b;

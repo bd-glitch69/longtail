@@ -3,7 +3,7 @@ import * as C from '../../src/career.js';
 import * as CH from '../../src/champ.js';
 import * as RV from '../../src/river.js';
 import * as F from '../../src/factory.js';
-import { afloat } from '../../src/afloat.js';
+import { afloat, picture } from '../../src/afloat.js';
 import { runHeadless } from '../../src/sim.js';
 import { ticketOf, SHAKE } from '../../src/reach.js';
 import { sharp } from '../sharp.js';
@@ -16,12 +16,13 @@ import { nextRival, today } from './pier.js';
 const c = () => state.c, kw = (s) => Math.round(s.engineKw * (1 + 0.85 * s.boostBar)), kg = (s) => Math.round(s.hullMass + s.engineMass + s.driverMass + (s.ballast || 0)), wage = () => C.DRIVERS[c().driver].wage, first = (n) => n.replace(/^The /, '');
 let bet = 0, odds = {};
 /** Two boats on the evening river, yours in front. */
-export function paintTwo(cv, a, b) {
-  if (!cv) return; const w = 300, h = Math.max(90, Math.round(w * cv.clientHeight / cv.clientWidth)), { x } = sharp(cv, w, h), y = Math.round(h * 0.4), z = Math.min(20, (w - 24) / 13), sky = x.createLinearGradient(0, 0, 0, y);
+export const paintTwo = (cv, a, b) => cv && picture(cv, () => two(cv, a, b), null, true);
+function two(cv, a, b) {
+  const w = 300, h = Math.max(90, Math.round(w * cv.clientHeight / cv.clientWidth)), { x } = sharp(cv, w, h), y = Math.round(h * 0.4), z = Math.min(20, (w - 24) / 13), sky = x.createLinearGradient(0, 0, 0, y);
   sky.addColorStop(0, '#2a1746'); sky.addColorStop(1, '#d46a3a'); x.fillStyle = sky; x.fillRect(0, 0, w, y); x.fillStyle = '#1b1430'; for (let q = 0; q < w; q += 13) { const t = 4 + ((q * 7) % 11); x.fillRect(q, y - t, 9, t); } x.fillStyle = '#17513f'; x.fillRect(0, y, w, h - y); x.fillStyle = 'rgba(255,215,160,0.10)'; for (let r = y + 5; r < h; r += 6) for (let q = (r * 17) % 30; q < w; q += 38) x.fillRect(q, r, 15, 1);
   if (b) afloat(x, b, w / 2 + 18, y + Math.round((h - y) * 0.22), z * 0.82, (h - y) * 0.3); afloat(x, a, w / 2 - 2, y + Math.round((h - y) * 0.72), z, (h - y) * 0.28);
 }
-const paint1 = (cv, sp) => { if (!cv) return; const { x, w, h } = sharp(cv); afloat(x, sp, w / 2 + 6, Math.round(h * 0.62), Math.min(12, (w - 16) / ((sp.hullLength || 9) + 3)), h * 0.38); };
+const paint1 = (cv, sp) => cv && picture(cv, () => { const { x, w, h } = sharp(cv); afloat(x, sp, w / 2 + 6, Math.round(h * 0.62), Math.min(12, (w - 16) / ((sp.hullLength || 9) + 3)), h * 0.38); });
 const inDays = (n) => (n <= 0 ? tag('TODAY', 'pk') : tag(n === 1 ? 'TOMORROW' : `IN ${n} DAYS`, n < 3 ? 'yel' : ''));
 
 page('race', () => {
@@ -43,7 +44,7 @@ const NUM = [['Power', kw, 0, ' kW', 1], ['Weight', kg, 0, ' kg', -1], ['For its
 const vs = (a, b, L) => `<div class="vs">${L.map(([l, f, d, un, g]) => { const x = f(a), y = f(b), w = !g || +x.toFixed(d) === +y.toFixed(d) ? 0 : Math.sign(x - y) * g; return `<span class="${w > 0 ? 'good' : ''}">${x.toFixed(d)}${un}</span><span>${l}</span><span class="${w < 0 ? 'good' : ''}">${y.toFixed(d)}${un}</span>`; }).join('')}</div>`;
 function duel(o) {
   const k = c(), me = C.buildSpec(k), R = o.R, need = R.entry + wage() + (o.bets ? bet : 0), fit = C.canRace(k), short = need - k.money, bad = k.stored ? 'Your boat is in storage while you drive for a factory.' : !fit ? 'She is not fit to race. Mend her first.' : R.out ? `Laid up: ${R.out}.` : short > 0 ? `You are ${baht(short)} short.` : '';
-  return { title: esc(R.name), sub: `${o.kind} · ${R.dist} m · ${esc(o.cond.words)}`, html: `<div class="scene" style="height:clamp(96px,19vh,170px)"><canvas id="duel"></canvas></div>${o.top || ''}<div class="box two"><div><div class="names"><b class="pk">${esc(k.name)}</b><b class="cy">${esc(R.boat)}</b></div>${vs(me, R.spec, NUM.slice(0, 4))}<button class="more" id="allNum">ALL THE NUMBERS</button></div>
+  return { title: R.name.length > 30 ? `<span style="font-size:11px">${esc(R.name.split(/,| the /)[0])}</span>` : esc(R.name), sub: `${o.kind} · ${R.dist} m · ${esc(o.cond.words)}`, html: `<div class="scene" style="height:clamp(96px,19vh,170px)"><canvas id="duel"></canvas></div>${o.top || ''}<div class="box two"><div><div class="names"><b class="pk">${esc(k.name)}</b><b class="cy">${esc(R.boat)}</b></div>${vs(me, R.spec, NUM.slice(0, 4))}<button class="more" id="allNum">ALL THE NUMBERS</button></div>
     <div class="stack"><div class="kv"><span>If you win</span><b class="yel">${baht(o.purse + (o.bets ? bet : 0))}</b><span>Entry and driver, win or lose</span><b>${R.entry + wage() ? baht(R.entry + wage()) : 'nothing'}</b></div>${o.bets ? `<div class="opt"><span>A side bet on yourself</span>${pick('bet', [0, 500, 2000, 10000].filter((b) => b <= k.money).map((b) => [b, b ? b.toLocaleString() : 'NONE']), bet)}</div>` : ''}${bad ? `<div class="card badb note">${esc(bad)}</div>` : R.say ? `<p class="note dim"><i>${esc(R.say)}</i></p>` : ''}</div>${o.end || ''}</div>`,
     wire(el) { paintTwo($('#duel', el), me, R.spec); onPick(el, 'bet', (v) => { bet = +v; redraw(); }); $('#allNum', el).onclick = () => sheet({ title: 'THE TWO BOATS', html: `<div class="names"><b class="pk">${esc(k.name)}</b><b class="cy">${esc(R.boat)}</b></div>${vs(me, R.spec, NUM)}<p class="note dim">Driver: ${esc(R.driver || R.name)}${R.owner && R.owner !== R.driver ? `. Owner: ${esc(R.owner)}` : ''}.</p>` }); if (o.wire) o.wire(el); },
     acts: [act(short > 0 && !k.stored ? 'GO FISHING' : 'WORKSHOP', () => go(short > 0 ? 'fish' : 'boat')), act('RACE NOW →', o.start, { off: !!bad, id: 'main', sub: o.sub || (need ? `${baht(need)} · takes the day` : 'free · takes the day') })] };

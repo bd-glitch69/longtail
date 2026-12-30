@@ -8,7 +8,7 @@ import * as C from '../src/career.js';
 import * as CH from '../src/champ.js';
 import { buildBoat, DEG } from '../src/sim.js';
 import { drawBoatLocal, halfUnder, todName, W, H, WATER_Y } from '../src/render.js';
-import { Mooring, afloat } from '../src/afloat.js';
+import { Mooring, afloat, picture } from '../src/afloat.js';
 import { waterById, envOf } from '../fishing/src/world.js';
 import { createRainPool, drawGrey, drawOrganicRain, drawSoftLantern, applyTodGrade } from './atmosphere.js';
 import * as T from '../src/shops.js';
@@ -177,8 +177,8 @@ function drawPierScene(ctx, state, env, t, dt) {
   }
 }
 
-function paintMatchingMiniBoat(cv, state) {
-  if (!cv) return;
+const paintMatchingMiniBoat = (cv, state) => cv && picture(cv, () => miniBoat(cv, state));
+function miniBoat(cv, state) {
   const { x: ctx, w: MW, h: MH } = sharp(cv);
   ctx.imageSmoothingEnabled = false;
   const sky = ctx.createLinearGradient(0, 0, 0, MH * 0.62);

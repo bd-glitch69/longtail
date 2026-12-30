@@ -1,7 +1,7 @@
 // QUICK PLAY and the TOURNAMENT, without their pages (mockups/phone/quick.js): who you meet, how quick they are made, what is kept. It has a drawer of its own in the browser and never opens the career.
 // How a race is made close: every boat has been timed with its engine turned down and up (src/rostertimes.js). Yours always runs as it comes. The rival's engine is set so that it should cross the line a chosen
 // time after you, or before. The race itself is the ordinary one, with nobody's hand on it.
-import { ROSTER, boatOf, byId } from './roster.js';
+import { ROSTER, boatOf, byId, lateOf } from './roster.js';
 import { POWERS, TIMES } from './rostertimes.js';
 import { createRace, stepRace } from './sim.js';
 
@@ -21,7 +21,7 @@ const can = (id, want, dist, chop) => powerFor(id, want, dist, chop)[1] <= want 
 
 /** The rival made ready: it should finish gap seconds after a driver of yours who leaves in the usual time. */
 function against(you, foe, { dist, chop, seed, gap, sharp }) {
-  const r = luck('rt', seed), aiRT = Math.max(0.15, 0.34 - 0.1 * sharp + (r() - 0.5) * 0.1), [power] = powerFor(foe, paceOf(you, dist, chop) + USUAL + gap - aiRT, dist, chop);
+  const r = luck('rt', seed), aiRT = Math.max(0.15, 0.34 - 0.1 * sharp + (r() - 0.5) * 0.1) + lateOf(foe), [power] = powerFor(foe, paceOf(you, dist, chop) + USUAL + gap - aiRT, dist, chop);
   return { specs: [boatOf(byId[you]), boatOf(byId[foe], { power })], distance: dist, chop, wind: 0, seed, aiRT, hour: [17.6, 9, 18.6, 13, 21.5, 6.4][Math.floor(r() * 6)] };
 }
 
@@ -42,9 +42,9 @@ export function afterQuick(B, w) {
   B.last = { you: R.you, n: R.n, foe: R.foe, record: !!R.record }; B.run = null;
 }
 
-// ---- the tournament: sixteen boats, four rounds, one race each
+// ---- the tournament: sixteen boats of all there are, four rounds, one race each
 export function newCup(you, seed) {
-  const r = luck('cup', seed), L = ROSTER.map((d) => d.id); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; }
+  const r = luck('cup', seed), all = ROSTER.map((d) => d.id).filter((id) => id !== you), mix = (L) => { for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } return L; }, L = mix([you, ...mix(all).slice(0, 15)]); // you, and fifteen of the others
   return { you, seed: seed >>> 0, rd: 0, slots: L, res: [[], [], [], []], again: 0, end: '' };
 }
 export const mine = (K) => (K.slots.indexOf(K.you) < 0 ? -1 : K.slots.indexOf(K.you) >> 1);
@@ -55,7 +55,7 @@ export const cupOpts = (K) => { const i = mine(K), [dist, chop] = CUP_WATER[K.rd
 export function runOther(K, i) { for (const x of running(K, i)) void x; }
 /** The same race in small pieces, so that a page can go on being touched while it is run. */
 export function* running(K, i) {
-  const [a, b] = pairOf(K, i), [dist, chop] = CUP_WATER[K.rd], pace = paceOf(K.you, dist, chop), form = (id) => (luck('form', K.seed, id)() - 0.5) * 0.7, rt = (id) => 0.2 + 0.18 * luck('rt', K.seed, K.rd, id)(), sp = (id) => boatOf(byId[id], { power: powerFor(id, pace + form(id), dist, chop)[0] });
+  const [a, b] = pairOf(K, i), [dist, chop] = CUP_WATER[K.rd], pace = paceOf(K.you, dist, chop), form = (id) => (luck('form', K.seed, id)() - 0.5) * 0.7, rt = (id) => 0.2 + 0.18 * luck('rt', K.seed, K.rd, id)() + lateOf(id), sp = (id) => boatOf(byId[id], { power: powerFor(id, pace + form(id) - lateOf(id), dist, chop)[0] });
   const race = createRace({ specs: [sp(a), sp(b)], distance: dist, chop, seed: seedOf(K, i), playerRT: rt(a), aiRT: rt(b) }); let left = 240 * (race.limit + 30); while (!race.result && left-- > 0) { stepRace(race, false); race.events.length = 0; if (left % 60 === 0) yield; }
   const R = race.result || { winner: 0, boats: [{}, {}] }, w = R.winner < 0 ? 0 : R.winner; K.res[K.rd][i] = { a, b, w, t: R.boats.map((x) => (x.et ? +(x.et + x.rt).toFixed(3) : 0)), why: R.boats.map((x) => (x.et ? '' : x.status || 'did not finish')) };
 }

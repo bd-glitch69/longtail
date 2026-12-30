@@ -2,15 +2,15 @@
 // Renames, hull, engine and turbo swaps, repaints, cups and best runs are written down as they happen (noteBook, called before every save).
 // Nothing is made up for a career that began before the book did: it starts from the day it was first opened, and says so.
 import * as C from '../src/career.js';
-import { afloat } from '../src/afloat.js';
+import { afloat, picture } from '../src/afloat.js';
 import { sharp } from './sharp.js';
 import { cleanLivery } from '../src/presets.js';
 import { esc, baht } from './state.js';
 import * as RV from '../src/river.js';
 import { sellWarning } from '../src/shops.js';
 
-function paintHullThumb(cv, hullId, livery) {
-  if (!cv) return;
+const paintHullThumb = (cv, hullId, livery) => cv && picture(cv, () => hullThumb(cv, hullId, livery));
+function hullThumb(cv, hullId, livery) {
   const { x: ctx, w: MW, h: MH } = sharp(cv);
   ctx.fillStyle = '#241a2b'; ctx.fillRect(0, 0, MW, MH * 0.6);
   ctx.fillStyle = '#17513f'; ctx.fillRect(0, MH * 0.6, MW, MH * 0.4);
