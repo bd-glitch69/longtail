@@ -3,13 +3,14 @@ import { launchLiveRace, stopRaceLoop } from '../race.js';
 import { engine } from './bench.js';
 import { $, $$, act, at, closeModal, ctxApp, esc, go, list, redraw, row, setFull, sheet, state } from './core.js';
 
-const lv = document.createElement('section'); lv.id = 'vRaceLive'; $('#full').appendChild(lv); let from = 'race', view = 'result';
+const lv = document.createElement('section'); lv.id = 'vRaceLive'; $('#full').appendChild(lv); let from = 'race', view = 'result', vs = null; /* vs: the race is against somebody on another device */
 /** app.js has asked what must be asked (the distance earned, the midnight run) before it comes here. */
-export function launch(mode, opts) { engine(false); closeModal(); view = 'result'; from = at(); launchLiveRace(lv, ctxApp, mode, opts); if (lv.classList.contains('on')) { setFull({ back: leave }); if (cv0) cv0.width = 0; } }
+export function launch(mode, opts) { engine(false); closeModal(); view = 'result'; from = at(); vs = opts && opts.quick && opts.quick.live ? opts.quick : null; lv.classList.toggle('vs', !!vs); launchLiveRace(lv, ctxApp, mode, opts); if (lv.classList.contains('on')) { setFull({ back: leave }); if (cv0) cv0.width = 0; } }
 let cv0 = null; const goReal = ctxApp.go; ctxApp.go = (s, o) => { if (!lv.classList.contains('on') && lv.firstChild) { lv.innerHTML = ''; setFull(null); } if (s === 'workshop' && state.wsTab && state.wsTab !== 'tune') { go('boat/' + state.wsTab); state.wsTab = 'tune'; return; } goReal(s, o); };
 /** Back, in a race. Before the light and in a test it simply leaves. Once it counts, it asks. */
 function leave() {
   const slip = $('#rSlip', lv); if (slip && slip.classList.contains('on')) { if (slip.classList.contains('peek')) { $('#slPeek', lv).click(); return; } const b = $('#slQuickGo,#slBackRace,#slBackTune,#slFreeBack,#slBackBrk', lv); if (b) b.click(); return; }
+  if (vs && !vs.live.done) { sheet({ title: 'LEAVE THE RACE?', html: `<p class="note">${esc(vs.foe)} is out there with you, and the river cannot be stopped for two. Leave now and the race is theirs.</p>`, acts: [act('LEAVE', () => { const x = $('#rtExit', lv); if (x) x.click(); }), act('STAY', null)] }); return; }
   const away = $('#rLaunchDock', lv).classList.contains('hidden'), test = /TEST RUN|FREE RUN|COMPARISON|SHAKEDOWN/.test($('.rs-hdr', lv) ? $('.rs-hdr', lv).textContent : ''); if (test) { $('#rtExit', lv).click(); return; }
   const p = $('#rtPause', lv), was = p.classList.contains('on'); if (!was) p.click(); let left = false; sheet({ title: 'LEAVE THE RACE?', html: `<p class="note">${away ? 'The light has gone green, so it counts. Leave now and you are shown how it ends.' : 'She is still on the line. Nothing has been run and nothing is lost.'}</p>`, gone: () => { if (!left && !was) p.click(); }, acts: [act('LEAVE', () => { left = true; $('#rtExit', lv).click(); }), act(away ? 'KEEP WATCHING' : 'STAY ON THE LINE', null)] });
 }

@@ -290,6 +290,14 @@ export class Driver {
 // ---------------------------------------------------------------- race
 /** How boats are put on the line: 2 since 22 December 2026. A kept race carries this number, and one without it is run again with opts.dunk (or a pair of them, one for each lane), so that it ends as it did. */
 export const START = 2, dunked = (v) => (v >= 2 ? undefined : true);
+// The crew have hold of her until the driver goes: they keep her bow down, her stern up and the worst of the water out. A boat that lies well by herself never feels them, and no race with one in it is changed.
+// Before 31 December 2026 they only kept her from drifting, and a boat with too much engine too far back went over backwards on the line. Now she waits for the green to do it.
+const HOLD = { up: 0.3, down: -0.22, wet: 0.25 };
+function steady(b) {
+  const c0 = dcos(b.th), s0 = dsin(b.th), bx = b.x + c0 * (b.bowLX - b.cgx) - s0 * (b.bowLY - b.cgy), th = clamp(b.th, HOLD.down, HOLD.up); if (th !== b.th) { b.th = th; if (th > 0 ? b.om > 0 : b.om < 0) b.om = 0; const c = dcos(th), s = dsin(th); b.x = bx - c * (b.bowLX - b.cgx) + s * (b.bowLY - b.cgy); b.bowX = bx; b.held = true; }
+  const most = HOLD.wet * (b.spec.hullMass + b.spec.engineMass + b.spec.driverMass + b.mb); if (b.waterAboard > most) { b.waterAboard = most; b.held = true; }
+}
+
 export function createRace(opts) {
   const distance = opts.distance || 200, seed = opts.seed === undefined ? 1 : opts.seed, chop = opts.chop === undefined ? 1 : opts.chop;
   const rng = new RNG(hash32('longtail', seed));
@@ -300,9 +308,10 @@ export function createRace(opts) {
   race.limit = opts.limit > 0 ? opts.limit : distance > 400 && distance <= 5000 ? 90 + (distance - 400) * 0.025 : 90; // seconds after green until whoever is still out there is called in: 120 for the mile
   const ts = 1.2 + rng.range(0, 1.3);
   race.tree = { start: ts, green: ts + 1.5 };
+  const who = (k) => (opts.mirror ? 1 - k : k); /* mirror: the same race seen from the other bank. Two devices race each other with each player's own boat in the near lane, and the luck stays with the boat (src/duel.js) */
   for (let k = 0; k < 2; k++) {
     race.lanes.push(new Lane(race.x0, race.x1, hash32('lane', seed), chop)); // the same swell in both lanes: neither is favoured
-    const b = buildBoat(opts.specs[k], k, true); if (DRIVE.gas) b.fire = firing(engineOf(opts.specs[k]), new RNG(hash32('fire', seed, opts.together ? 0 : k))); b.wind = opts.wind || 0; if (opts.structural) { b.st = initStruct(b); b.st.measure = opts.structural === 'measure'; } if (thermal) b.ht = initHeat(b, opts.hour); race.boats.push(b); race.drivers.push(new Driver(opts.specs[k], seed, k, !!opts.together));
+    const b = buildBoat(opts.specs[k], k, true); if (DRIVE.gas) b.fire = firing(engineOf(opts.specs[k]), new RNG(hash32('fire', seed, opts.together ? 0 : who(k)))); b.wind = opts.wind || 0; if (opts.structural) { b.st = initStruct(b); b.st.measure = opts.structural === 'measure'; } if (thermal) b.ht = initHeat(b, opts.hour); race.boats.push(b); race.drivers.push(new Driver(opts.specs[k], seed, who(k), !!opts.together));
   }
   // the opponent's reaction comes from his skill, his nerve and the seed; a reckless driver guesses the green and may jump it
   const d1 = race.drivers[1];
@@ -315,7 +324,7 @@ export function createRace(opts) {
     b.y = 0.1;
     // She is set down from below her waterline and bobs up to it. What came over her sides on the way is not hers to carry: she is baled until she lies still, and the last half second is her own.
     // opts.dunk: as it was before 22 December 2026, when nearly every boat started with it aboard (five to ninety kilos). Only a race recorded then asks for it (START below).
-    for (let i = 0; i < 720; i++) { race.drivers[k].step(b); stepBoat(b, race.lanes[k], 0, ev); b.vx = 0; b.vy *= 0.985; b.om *= 0.985; if (i < 600 && !(opts.dunk === true || (opts.dunk && opts.dunk[k]))) b.waterAboard = 0; }
+    for (let i = 0; i < 720; i++) { race.drivers[k].step(b); stepBoat(b, race.lanes[k], 0, ev); b.vx = 0; b.vy *= 0.985; b.om *= 0.985; if (!opts.alone) steady(b); if (i < 600 && !(opts.dunk === true || (opts.dunk && opts.dunk[k]))) b.waterAboard = 0; }
     b.x -= b.bowX; b.bowX = 0; b.vx = 0; b.maxPitch = b.th; b.minPitch = b.th; b.maxSpeed = 0; b.maxRpm = 0; b.restPitch = b.th; b.restY = b.y; b.splits = []; b.nextSplit = 0;
     race.lanes[k].h.fill(0); race.lanes[k].v.fill(0);
     if (b.ht) resetHeat(b.ht);
@@ -343,7 +352,7 @@ export function stepRace(race, playerLaunch) {
     if (t >= tr.green) { race.phase = 'running'; L.green = true; L.amber = 0; race.events.push({ type: 'green' }); }
   }
   if (race.phase !== 'staging') {
-    if (playerLaunch || race.tick === race.opts.playerLaunchTick) launch(race, 0);
+    if (playerLaunch || race.tick === race.opts.playerLaunchTick) launch(race, 0); if (race.tick === race.opts.foeLaunchTick) launch(race, 1);
     if (race.opts.together) { if (race.boats[0].launched) launch(race, 1); } // test runs only (src/baseline.js): the far lane leaves on the near lane's tick
     for (let k = 0; k < (race.opts.together ? 1 : 2); k++) if (race.autoRT[k] !== undefined && !race.boats[k].launched && t >= tr.green + race.autoRT[k] - 1e-9) launch(race, k);
   }
@@ -352,7 +361,7 @@ export function stepRace(race, playerLaunch) {
     const b = race.boats[k];
     race.drivers[k].step(b);
     stepBoat(b, race.lanes[k], t, race.events);
-    if (!b.launched) { b.x -= b.vx * DT; b.bowX -= b.vx * DT; b.vx = 0; } // the crew hold the boat on the line until the driver goes
+    if (!b.launched) { b.x -= b.vx * DT; b.bowX -= b.vx * DT; b.vx = 0; if (!race.opts.alone && !b.crashed) steady(b); } // the crew hold the boat on the line until the driver goes
     b.dist = b.bowX;
     if (b.launched && b.nextSplit < race.marks.length && b.bowX >= race.marks[b.nextSplit]) { b.splits.push({ m: race.marks[b.nextSplit], t: t + DT - b.launchT, v: b.vx }); b.nextSplit++; }
     if (!b.finished && b.launched && b.bowX >= race.distance) {
@@ -382,9 +391,9 @@ function finishRace(race) {
   for (const x of race.boats) res.boats.push({ name: x.spec.name, rt: x.launched ? x.rt : null, et: x.finished ? x.et : null, total: x.finished ? x.finishT - race.tree.green : null,
     trap: x.finished ? x.trapSpeed : null, status: x.finished ? (x.status || 'FINISHED') : (x.status || 'DNF'), foul: x.foul, dist: Math.min(race.distance, x.bowX),
     day: race.drivers[x.lane].day, splits: x.splits, maxPitch: x.maxPitch / DEG, minPitch: x.minPitch / DEG, maxSpeed: x.maxSpeed, maxRpm: x.maxRpm, dmg: x.dmg, struct: x.st ? structSummary(x.st) : undefined, heat: x.ht ? heatSummary(x.ht) : undefined });
-  if (a.foul && b.foul) { res.winner = a.launchT <= b.launchT ? 1 : 0; res.reason = 'both jumped: the first to jump loses'; }
+  if (a.foul && b.foul) { res.winner = a.launchT < b.launchT || (a.launchT === b.launchT && !race.opts.mirror) ? 1 : 0; res.reason = 'both jumped: the first to jump loses'; }
   else if (a.foul || b.foul) { res.winner = a.foul ? 1 : 0; res.reason = 'red light'; }
-  else if (a.finished && b.finished) { res.winner = a.finishT <= b.finishT ? 0 : 1; res.marginS = Math.abs(a.finishT - b.finishT); res.marginM = race.boats[res.winner].leadM || 0; res.reason = 'at the line'; }
+  else if (a.finished && b.finished) { res.winner = a.finishT < b.finishT || (a.finishT === b.finishT && !race.opts.mirror) ? 0 : 1; res.marginS = Math.abs(a.finishT - b.finishT); res.marginM = race.boats[res.winner].leadM || 0; res.reason = 'at the line'; }
   else if (a.finished || b.finished) { res.winner = a.finished ? 0 : 1; res.reason = 'the other boat did not finish'; res.marginM = race.distance - race.boats[1 - res.winner].bowX; }
   else if (Math.abs(a.bowX - b.bowX) > 0.01) { res.winner = a.bowX > b.bowX ? 0 : 1; res.reason = 'neither finished: on distance'; res.marginM = Math.abs(a.bowX - b.bowX); }
   else res.reason = 'no result';

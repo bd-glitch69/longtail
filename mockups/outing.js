@@ -32,7 +32,7 @@ export class Outing {
 
   /** Put this boat on the water. With one there already, the river stays as it is and she carries on where that one was: a slider can be moved with her under way. fresh: at rest and in one piece. */
   _make(spec, o, fresh) {
-    const old = this.race, race = makeRun({ specs: [copy(spec), copy(spec)], distance: FAR, chop: o.chop, wind: o.wind || 0, seed: SEED, structural: !!o.structural, solo: true, aiRT: 1e6 });
+    const old = this.race, race = makeRun({ specs: [copy(spec), copy(spec)], distance: FAR, chop: o.chop, wind: o.wind || 0, seed: SEED, structural: !!o.structural, solo: true, alone: true, aiRT: 1e6 });
     race.hideTree = race.quiet = true; race.phase = 'done'; race.result = { solo: true }; // no lights to wait for and nobody to beat
     const b = race.boats[0], hand = race.drivers[0] = new Hand(race.opts.specs[0]); hand.rev = false; hand.down = 0; b.launched = true; b.launchT = 0; b.rt = 0; b.boost = 0; b.throttle = 0; b.alpha = STAGE_ANGLE; b.rpm = 0; b.stalled = true; this.sunk = !!b.preFail; this.brought = b.waterAboard; /* what a boat with low sides has aboard by the time a race starts her: she is the same boat here */
     if (old && old.boats[0].x < FAR - 400) { const a = old.boats[0]; race.t = old.t; race.tick = old.tick;

@@ -104,23 +104,26 @@ export function smokeClear() { if (S) { S.race = null; S.owed = 0; } }
 /** Is the game keeping up? By the clock on the wall. If not, coarser air first, and then the old puffs for the rest of the visit. */
 function pace(now) { const d = now - (S.last || now); S.last = now; if (!(d > 0) || d > 200) return; S.gap += (Math.min(d, 80) - S.gap) * 0.05; if (S.gap > 27) { if (++S.slow > 70) { S.slow = 0; S.gap = 16.7; if (S.level < LEVELS.length - 1) { S.level++; for (const p of S.P) p.air.level = S.level; } else { console.warn('this machine is too slow for the smoke: the old puffs'); wanted = false; } } } else S.slow = 0; }
 /** Once a picture, before anything is drawn. lines: the picture's y of each lane's water. tips(b): the ends of her pipes, or null. */
-export function smokeStep(race, cam, w, lines, tips, frame) {
-  if (!smokes()) return false; if (S.race !== race) { S.race = race; for (const p of S.P) p.reset(null); S.owed = Math.min(S.owed, 0.02); } const dt = S.owed; S.owed = 0; pace(performance.now()); if (!S) return false; S.lines = lines; S.h = Math.max(...lines) + 8;
+export function smokeStep(race, cam, w, lines, tips, fine = 1) {
+  if (!smokes()) return false; if (S.race !== race) { S.race = race; for (const p of S.P) p.reset(null); S.owed = Math.min(S.owed, 0.02); } const dt = S.owed; S.owed = 0; pace(performance.now()); if (!S) return false; S.lines = lines; S.fine = Math.max(1, Math.min(3, Math.round(fine) || 1)); S.h = Math.max(...lines) + 8;
   for (const b of race.boats) { const p = S.P[b.lane], v = p.view = { kx: cam.x, ky: 0, S: cam.ppm, w, h: S.h, wind: b.wind || 0, vh: clamp(S.h / cam.ppm, 6, 15) }; p.drawn = false; if (race.solo && b.lane) continue; p.tick(dt, b, v, b.wind || 0, tips(b)); paint(p, v); }
   return true;
 }
 function paint(p, v) {
+  const box = [1e9, 1e9, -1e9, -1e9], hug = (from, to) => { for (let i = from; i < to; i += 10) { if (!(D[i + 7] % 1 > 0)) continue; const x = D[i], y = D[i + 1], r = D[i + 2] * Math.max(D[i + 8], D[i + 9]) * 1.45 + 3; if (x - r < box[0]) box[0] = x - r; if (y - r < box[1]) box[1] = y - r; if (x + r > box[2]) box[2] = x + r; if (y + r > box[3]) box[3] = y + r; } };
   const c = S.card, D = c.data, my = v.h - 8, g = p.air, s = v.S, late = Math.min(0.09, g.late(p.owed)); let n = 0, o = 0, hot = false;
   const put = (x, y, r, a, f, wide, long, z, k) => { if (x < -r * 3 || y < -r * 3 || x > v.w + r * 3 || y > v.h + r * 3) return; D[o] = x; D[o + 1] = y; D[o + 2] = r; D[o + 3] = a; D[o + 4] = 0; D[o + 5] = 0; D[o + 6] = 0; D[o + 7] = (z & 3) + (k === BLUE ? 4 : 0) + f / 8; D[o + 8] = wide; D[o + 9] = long; o += 10; n++; hot = true; };
   for (const F of [g.flying, g.src]) for (let i = 0; i < F.length && n < 1200; i += 10) if (F[i + 9] > 0.01) put((F[i] - v.kx) * s + v.w / 2, my - F[i + 1] * s, Math.max(1, F[i + 4] * s * 1.15), Math.sin(i + p.gust * 9) * 0.4, Math.min(7.9, F[i + 9] * 1.6), 0.95, 1.5, i / 10, F[i + 5]);
   for (let i = 0; i < g.n && n < 1500; i++) { const f = g.GAS[i]; if (f < 0.01) continue; const ax = g.VX[i] - g.UX[i], ay = g.VY[i] - g.UY[i] + 0.7, l = Math.sqrt(ax * ax + ay * ay); put((g.X[i] + g.VX[i] * late - v.kx) * s + v.w / 2, my - (g.Y[i] + g.VY[i] * late) * s, Math.max(1, g.R[i] * s * 1.15), Math.atan2(-ay, ax) - 1.5708 + (g.Z[i] - 0.5) * 0.9, Math.min(7.9, f * 1.6), 0.95 * Math.min(1, 0.3 + f * 1.5), clamp(1.1 + l * 0.2, 1.2, 2.4), g.Z[i] * 997 | 0, g.K[i]); }
-  { const m = p.licks(D, o, v, my); n += m; o += m * 10; if (m) hot = true; } n += p.jets.deal(D, o, Math.min(400, MOST - 5 - n), TINT.map((t, k) => [t[0], t[1]]), v, my);
-  const dye = p.dye; if (!n && !dye.on) return; const e = p.b ? engineOf(p.b) : null; p.lit = hot; p.drawn = true;
-  c.paint(n, v.w, v.h, s, v.w * 0.35, -400, Math.round(v.kx * s), 0, hot, dye.on && dye.a ? () => dye.show({ kx: v.kx, ky: 0, S: s, mx: v.w * 0.5, my: 8 }, late) : null, 0.55, p.k, e && e.burn && !p.b.blown ? e.burn : null);
+  { const m = p.licks(D, o, v, my); n += m; o += m * 10; if (m) hot = true; } hug(0, o); n += p.jets.deal(D, o, Math.min(400, MOST - 5 - n), TINT.map((t, k) => [t[0], t[1]]), v, my);
+  const dye = p.dye; if (!n && !dye.on) return; const e = p.b ? engineOf(p.b) : null; box[0] = Math.max(0, Math.floor(box[0])); box[1] = Math.max(0, Math.floor(box[1])); box[2] = Math.min(v.w, Math.ceil(box[2])); box[3] = Math.min(v.h, Math.ceil(box[3])); p.box = box[2] > box[0] && box[3] > box[1] ? box : null; p.lit = hot && !!p.box; p.drawn = true;
+  c.paint(n, v.w, v.h, s, v.w * 0.35, -400, Math.round(v.kx * s), 0, hot, dye.on && dye.a ? () => dye.show({ kx: v.kx, ky: 0, S: s, mx: v.w * 0.5, my: 8 }, late) : null, 0.55, p.k, e && e.burn && !p.b.blown ? e.burn : null, S.fine, p.box, p.gust);
 }
 /** One boat's smoke, or her flames, into the picture. a: how much of it. */
 export function smokeLay(ctx, k, a, flame = false) {
-  if (!S) return; const p = S.P[k]; if (!p.drawn || (flame && !p.lit)) return; const { w, h } = p.view, H4 = S.card.can.height, a0 = ctx.globalAlpha, sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false; ctx.globalAlpha = a0 * a; ctx.drawImage(S.card.can, 0, H4 - (k * 2 * h) - (flame ? h : 2 * h), w, h, 0, S.lines[k] - (h - 8), w, h); ctx.globalAlpha = a0; ctx.imageSmoothingEnabled = sm;
+  if (!S) return; const p = S.P[k]; if (!p.drawn || (flame && !p.lit)) return; const { w, h } = p.view, c = S.card, F = c.F, a0 = ctx.globalAlpha, sm = ctx.imageSmoothingEnabled; ctx.globalAlpha = a0 * a;
+  if (flame && F > 1) { const [x0, y0, x1, y1] = p.box; ctx.imageSmoothingEnabled = true; ctx.drawImage(c.can, x0 * F, c.foot(k, true) + y0 * F, (x1 - x0) * F, (y1 - y0) * F, x0, S.lines[k] - (h - 8) + y0, x1 - x0, y1 - y0); } else { ctx.imageSmoothingEnabled = false; ctx.drawImage(c.can, 0, c.foot(k, flame), w, h, 0, S.lines[k] - (h - 8), w, h); }
+  ctx.globalAlpha = a0; ctx.imageSmoothingEnabled = sm;
 }
 /** For looking at from outside: tools and nobody else. */
-export const smokeSeen = () => S && { level: S.level, gap: S.gap, P: S.P.map((p) => ({ n: p.air.n, jets: p.jets.L.length, fires: p.fires.length, dye: p.dye.on, ms: p.air.took, work: !!p.air.work, drawn: p.drawn })), wanted };
+export const smokeSeen = () => S && { level: S.level, gap: S.gap, P: S.P.map((p) => ({ n: p.air.n, jets: p.jets.L.length, fires: p.fires.length, burn: p.fires.reduce((q, f) => q + f[2], 0), dye: p.dye.on, ms: p.air.took, work: !!p.air.work, drawn: p.drawn })), wanted };

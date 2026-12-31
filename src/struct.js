@@ -15,6 +15,9 @@
 // concentrations, no real fatigue curves. Material numbers are textbook orders of magnitude; shell fraction, rib spacing and the wear
 // law are assumptions. Nothing is rolled: the same loads always do the same damage.
 
+import { EXACT } from './exactly.js';
+/** Powers multiplied out, and the race's own cos and cube root: two browsers may round ** and Math.cos differently in the last digit, and two phones in one race must agree to the last digit. */
+const p3 = (x) => x * x * x, p4 = (x) => x * x * x * x;
 const RHO = 1000, G = 9.81, DT = 1 / 240, NSEC = 24, DEPTH = 0.42, PI = Math.PI;
 const SHELL = 0.7;       // share of a hull's weight that is skin (the rest is ribs, thwarts, fittings): assumed
 const U0 = 0.6;          // damage starts above 60% of strength: assumed
@@ -41,25 +44,25 @@ export function peakPropTorque(spec, Tpk) { return Tpk * (1 + 0.85 * (spec.boost
 export const SHAFT_MARGIN = 3;
 export function shaftOf(spec, Tpk) {
   if (spec.coreD) return { coreD: spec.coreD, coreS: spec.coreS || 400e6, tubeD: spec.tubeD || 0.045, tubeK: spec.tubeK === undefined ? 0.86 : spec.tubeK, tubeS: spec.tubeS || 300e6, tubeRho: spec.tubeRho || 7850 };
-  const need = SHAFT_MARGIN * peakPropTorque(spec, Tpk), coreD = Math.max(0.019, Math.cbrt(16 * need / (PI * 0.577 * 400e6)));
+  const need = SHAFT_MARGIN * peakPropTorque(spec, Tpk), coreD = Math.max(0.019, EXACT.cbrt(16 * need / (PI * 0.577 * 400e6)));
   return { coreD, coreS: 400e6, tubeD: Math.max(0.045, 2 * coreD), tubeK: 0.86, tubeS: 300e6, tubeRho: 7850 };
 }
-export const torsionCap = (sh) => 0.577 * sh.coreS * PI * sh.coreD ** 3 / 16;
-export const tubeCap = (sh) => sh.tubeS * PI * sh.tubeD ** 3 * (1 - sh.tubeK ** 4) / 32;
+export const torsionCap = (sh) => 0.577 * sh.coreS * PI * p3(sh.coreD) / 16;
+export const tubeCap = (sh) => sh.tubeS * PI * p3(sh.tubeD) * (1 - p4(sh.tubeK)) / 32;
 
 /** The skin's area. The usual hull is this wide and this deep, tapered to the ends; a V bottom has more of it, and so has a wide stern. */
-export function skinArea(L, B, h, s) { if (!s || !(s.deadrise > 0 || s.transom > 0)) return L * (B + 2 * h) * 0.8; const a = (s.deadrise || 0) * PI / 180; return L * (B / Math.cos(a) * (0.8 + 0.2 * ((s.transom || 0.5) - 0.5)) + 2 * h * 0.8); }
+export function skinArea(L, B, h, s) { if (!s || !(s.deadrise > 0 || s.transom > 0)) return L * (B + 2 * h) * 0.8; const a = (s.deadrise || 0) * PI / 180; return L * (B / EXACT.cos(a) * (0.8 + 0.2 * ((s.transom || 0.5) - 0.5)) + 2 * h * 0.8); }
 export function initStruct(b) {
   const s = b.spec, m = HULL_MATS[s.hullMat] || HULL_MATS.teak, B = s.beam || 1.05, h = b.fb ? b.fb - (b.vd || 0) : DEPTH, share = s.skinShare > 0 ? Math.max(0.4, Math.min(0.9, s.skinShare)) : SHELL, rib = m.rib * (s.ribGap > 0 ? Math.max(0.4, Math.min(2, s.ribGap)) : 1);
   const t = s.deadrise > 0 || s.transom > 0 ? share * s.hullMass / (m.rho * skinArea(b.L, B, h, s)) : share * s.hullMass / (m.rho * b.L * (B + 2 * h) * 0.8); // skin thickness from the hull's weight
   const yb = h * h / (B + 2 * h), I = t * (B * yb * yb + 2 * (h * h * h / 12 + h * (h / 2 - yb) * (h / 2 - yb))), Z = I / Math.max(yb, h - yb); // open U section: bottom and two sides
   const sh = shaftOf(s, b.bench && b.bench.c ? b.bench.top : b.Tpk), D = s.propDiameter, nb = s.propBlades || 3, ps = s.propS || 300e6, tf = s.propTf || 0.06;
-  const Ip = s.propInertia || 0.02, kt = 79e9 * PI * sh.coreD ** 4 / 32 / s.shaftLength;
+  const Ip = s.propInertia || 0.02, kt = 79e9 * PI * p4(sh.coreD) / 32 / s.shaftLength;
   const chord = 1.37 * D / nb, tr = tf * D, Zr = chord * tr * tr / 6; // blade area 0.7 of the disc, root thickness a share of the diameter
   const Mtot = s.hullMass + s.engineMass + s.driverMass + (b.mb || 0), wn = (f, z) => ({ w: Math.min(1 / DT, 2 * PI * f), z });
-  const fh = 3.565 * Math.sqrt(m.E * I / (Mtot / b.L * b.L ** 4)); // first bending mode of a free beam
-  const tubeI = PI * sh.tubeD ** 4 * (1 - sh.tubeK ** 4) / 64, tailM = Ip / (0.09 * D * D) + 0.5 * sh.tubeRho * PI / 4 * sh.tubeD * sh.tubeD * (1 - sh.tubeK * sh.tubeK) * s.shaftLength;
-  const fb = Math.sqrt(3 * (sh.tubeE || 200e9) * tubeI / s.shaftLength ** 3 / tailM) / (2 * PI), ft = Math.sqrt(kt / Ip) / (2 * PI);
+  const fh = 3.565 * Math.sqrt(m.E * I / (Mtot / b.L * p4(b.L))); // first bending mode of a free beam
+  const tubeI = PI * p4(sh.tubeD) * (1 - p4(sh.tubeK)) / 64, tailM = Ip / (0.09 * D * D) + 0.5 * sh.tubeRho * PI / 4 * sh.tubeD * sh.tubeD * (1 - sh.tubeK * sh.tubeK) * s.shaftLength;
+  const fb = Math.sqrt(3 * (sh.tubeE || 200e9) * tubeI / p3(s.shaftLength) / tailM) / (2 * PI), ft = Math.sqrt(kt / Ip) / (2 * PI);
   return { on: false, mat: m, skinT: t, Mcap: Z * m.s, pcap: m.s / (0.5 * (rib / t) * (rib / t)),
     sh, Tcap: torsionCap(sh), Bcap: tubeCap(sh), tailM, dynH: wn(fh, 0.15), dynT: wn(ft, 0.1), dynB: wn(fb, 0.25), fh, ft, fb,
     Mx: new Float64Array(NSEC + 1), Mv: new Float64Array(NSEC + 1), Tx: 0, Tv: 0, Bx: 0, Bv: 0,

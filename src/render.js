@@ -453,7 +453,7 @@ function grade(ctx, race, cam, t, tod, scenery, sea) {
 }
 
 export function drawFrame(ctx, race, cam, t, scenery, forces, tod) {
-  frame++; smoky = smokeStep(race, cam, W, LANE_Y, (b) => ART && ART.tips(b));
+  frame++; smoky = smokeStep(race, cam, W, LANE_Y, (b) => ART && ART.tips(b), ctx.canvas ? ctx.canvas.width / W : 1);
   ctx.imageSmoothingEnabled = false;
   if (scenery) scenery.drawScenery(ctx, W, H, cam.x, t, WATER_Y, !!race.quiet);
   else { ctx.fillStyle = '#ff9a4a'; ctx.fillRect(0, 0, W, WATER_Y); ctx.fillStyle = '#17513f'; ctx.fillRect(0, WATER_Y, W, H - WATER_Y); }

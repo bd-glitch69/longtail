@@ -157,7 +157,7 @@ function rollDice() { // an arbitrary machine from the middle of the slider rang
 
 // ---- what the boat is, in numbers and in a picture
 function describe(s) {
-  let rest = null; try { rest = createRace({ specs: [s, s], distance: 100, seed: 1, chop: 0 }).boats[0]; if (rest.status) rest.th = Math.max(-0.5, Math.min(0.5, rest.th)); } catch (e) { rest = null; }
+  let rest = null; try { rest = createRace({ specs: [s, s], distance: 100, seed: 1, chop: 0, alone: true }).boats[0]; if (rest.status) rest.th = Math.max(-0.5, Math.min(0.5, rest.th)); } catch (e) { rest = null; }
   const M = s.hullMass + s.engineMass + s.driverMass + (s.ballast || 0), kw = s.engineKw * (1 + 0.85 * s.boostBar), warn = [];
   if (rest) { if (rest.status) warn.push('at rest: ' + rest.status); if (rest.restPitch / DEG > 6) warn.push('sits very bow-high'); if (rest.restPitch / DEG < -3) warn.push('sits bow-down'); }
   return { rest, M, kw, warn, trim: rest ? rest.restPitch / DEG : null, cg: rest ? (rest.cgx + rest.L / 2) / rest.L * 100 : null, noSlip: s.propPitch * s.redline / 60 / (s.gearRatio || 1) * 3.6 };

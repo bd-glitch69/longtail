@@ -394,7 +394,7 @@ function freezeRunResult(s) {
     if (ledger) s.ctxApp.save();
   }
 
-  if (s.cfg.quick && !s.replaying && !s.quickTold) { s.quickTold = true; s.quickSay = s.cfg.quick.done(w, R); }
+  if (s.cfg.quick && !s.replaying && !s.quickTold) { s.quickTold = true; s.quickSay = s.cfg.quick.done(w, R, s.race); }
   if (s.cfg.free) ledger = { delta: 0, lines: ['A free-build run: nothing is booked, nothing is spent, and nothing wears.'] };
   if (s.cfg.freeOpts && s.cfg.freeOpts.challenge) { const ch = s.cfg.freeOpts.challenge, me = B[0], them = B[1], t = (x) => (x.et ? x.et.toFixed(3) + ' s' : String(x.status || 'did not finish'));
     ledger = { delta: 0, lines: [`A challenge from ${ch.by}. On their own run they did ${ch.et ? ch.et.toFixed(3) + ' s' : ch.status || 'not finish'}; today, beside you, their boat did ${t(them)}.`, me.et && ch.et ? (me.et < ch.et ? `Your time beats theirs by ${(ch.et - me.et).toFixed(3)} s.` : `Their time stands by ${(me.et - ch.et).toFixed(3)} s.`) : 'No two times to compare.', 'Send your run back with the link under SHARE & SEED.'] }; }
@@ -474,7 +474,7 @@ function finishNow(s) {
 }
 /** Closing or reloading the page after you have gone does not take the race back. Before you go, it does. */
 document.addEventListener('visibilitychange', () => { const a = document.hidden && cur && raf ? audioOf(cur) : null; if (a) a.update({ paused: true, boats: [] }); }); // nothing is drawn in a hidden tab, so nothing would tell the engines to stop. The next frame starts them again
-addEventListener('pagehide', () => { if (counts(cur) && cur.race.boats[0].launched) { try { finishNow(cur); } catch (e) { console.error('race', e); } } });
+addEventListener('pagehide', () => { if (counts(cur) && !(cur.cfg.quick && cur.cfg.quick.live) && cur.race.boats[0].launched) { try { finishNow(cur); } catch (e) { console.error('race', e); } } });
 function resolveChampHeat(s) {
   if (!s || s.heatResolved || s.cfg.isHistorical || s.cfg.isFixture) return;
   if (s.cfg.champNx && s.ctxApp.state.c.champ.cur && s.frozenResult) {
@@ -637,17 +637,19 @@ function renderRaceShell(host) {
     const mc = host.querySelector('[data-mt="rtCam"]'); if (mc) mc.textContent = ['BOTH', 'P1', 'P2'][s.camMode];
   });
   bind('rtSlow', () => {
+    if (s.cfg.quick && s.cfg.quick.live && !s.cfg.quick.live.done) return; /* nobody can slow the river for two */
     s.slow = s.slow === 1 ? 0.25 : s.slow === 0.25 ? 0.1 : 1;
     document.getElementById('rtSlow').textContent = `×${s.slow}`;
     const ms = host.querySelector('[data-mt="rtSlow"]'); if (ms) { ms.textContent = `×${s.slow}`; ms.classList.toggle('on', s.slow !== 1); } document.getElementById('rtSlow').classList.toggle('on', s.slow !== 1); /* lit while time is slow */
   });
   bind('rtPause', () => {
+    if (s.cfg.quick && s.cfg.quick.live && !s.cfg.quick.live.done) return;
     s.paused = !s.paused;
     document.getElementById('rtPause').classList.toggle('on', s.paused);
     const mp = host.querySelector('[data-mt="rtPause"]'); if (mp) mp.classList.toggle('on', s.paused);
   });
   bind('rtSound', () => { mutedNow = !mutedNow; setMute(mutedNow); const a = audioOf(s); if (a) { a.resume(); a.setMuted(mutedNow); } document.getElementById('rtSound').textContent = mutedNow ? 'SOUND OFF' : 'SOUND ON'; const ms = host.querySelector('[data-mt="rtSound"]'); if (ms) ms.textContent = mutedNow ? 'MUTED' : 'SOUND'; });
-  bind('rtExit', () => { if (s.cfg.online) { exitRace('online'); return; } if (s.cfg.quick && !counts(s)) { exitRace(s.cfg.quick.page); return; } if (s.cfg.free && !s.cfg.quick) { freeBack(s); return; } if (counts(s)) { finishNow(s); s.ctxApp.toast('The light had gone green, so the race counts. Here is how it ended.'); return; } resolveChampHeat(s); exitRace(s.cfg.mode === 'test' ? 'workshop' : 'race'); });
+  bind('rtExit', () => { if (s.cfg.quick && s.cfg.quick.live && !s.cfg.quick.live.done) { s.cfg.quick.live.quit(); exitRace(s.cfg.quick.page); return; } if (s.cfg.online) { exitRace('online'); return; } if (s.cfg.quick && !counts(s)) { exitRace(s.cfg.quick.page); return; } if (s.cfg.free && !s.cfg.quick) { freeBack(s); return; } if (counts(s)) { finishNow(s); s.ctxApp.toast('The light had gone green, so the race counts. Here is how it ended.'); return; } resolveChampHeat(s); exitRace(s.cfg.mode === 'test' ? 'workshop' : 'race'); });
   host.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => document.getElementById(b.dataset.mt)?.click());
   const lBtn = document.getElementById('btnLaunch');
   if (lBtn) lBtn.onpointerdown = (e) => { e.preventDefault(); s.press = true; s.finger = true; s.deaf = Infinity; };
@@ -1025,6 +1027,7 @@ function openSlip() {
     if (o.playerRT === undefined && fr.launchTick !== null && fr.launchTick !== undefined) {
       o.playerLaunchTick = fr.launchTick;
     }
+    if (s.origRace && s.origRace.opts.foeLaunchTick !== undefined) o.foeLaunchTick = s.origRace.opts.foeLaunchTick;
     const r = makeRun(o);
     const from = Math.max(0, (fr.finTick || 0) - 144);
     let guard = 240 * (r.limit + 30);
@@ -1083,12 +1086,14 @@ function loop(now) {
 
   s.after = s.race.result ? (s.after || 0) + (s.paused ? 0 : dtReal) : 0; // over the line: a second in slow motion, then back up to speed. The race is decided, and the boats run on, throttle shut, and lie there idling
   if (s.slipDue && s.after >= 1.3) openSlip();
+  const live = s.cfg.quick && s.cfg.quick.live && !s.replaying && !s.race.result ? s.cfg.quick.live : null; /* somebody on another device is in this race: the clock is theirs too (mockups/phone/duel.js) */
+  if (live) { const r = live.follow(s.race); if (r) s.race = r; if (live.over) { exitRace(s.cfg.quick.page); return; } }
   const effSlow = s.race.result ? 0.35 + (s.slow - 0.35) * Math.max(0, Math.min(1, (s.after - 1) / 2)) : s.slow;
-  const holding = s.wait >= 0 && s.race.tick === 0 && !s.race.boats.every((b, k) => (s.cfg.solo && k) || engineReady(b)) && (s.wait += dtReal) < 1.5; /* the curtain stays down for the moment it takes to put the two engines together, and no longer */ if (!holding) s.wait = -1;
+  const holding = s.wait >= 0 && s.race.tick === 0 && !s.race.boats.every((b, k) => (s.cfg.solo && k) || engineReady(b)) && !(live && live.due(s.race) > 0) && (s.wait += dtReal) < 1.5; /* the curtain stays down for the moment it takes to put the two engines together, and no longer */ if (!holding) s.wait = -1;
   if (!s.paused && !holding) {
-    acc += dtReal * effSlow;
+    acc = live ? Math.max(0, live.due(s.race)) * DT + DT / 2 : acc + dtReal * effSlow;
     let n = 0;
-    while (acc >= DT && n < 24) {
+    while (acc >= DT && n < (live ? 240 : 24)) {
       stepRun(s.race, s.press); s.press = false;
       recordFinishes(s); raceTick(au, s.race, s.cd);
       if (s.race.tick % 8 === 0 && !s.race.result && !s.replaying) {
@@ -1099,7 +1104,7 @@ function loop(now) {
       }
       for (const e of s.race.events) {
         raceEvent(au, s.race, e);
-        if (e.type === 'launch' && e.boat === 0 && !s.replaying) s.launchTick = s.race.tick - 1;
+        if (e.type === 'launch' && e.boat === 0 && !s.replaying) { s.launchTick = s.race.tick - 1; if (live) live.went(s.launchTick); }
         else if (e.type === 'green') { s.msg = 'GO!'; s.msgUntil = now + 500; }
         else if (e.type === 'blow') { burst(s.race, e.boat, 35, 3); s.msg = e.heat ? s.race.boats[e.boat].status : 'ENGINE BLOWN'; s.msgUntil = now + 1200; }
         else if (e.type === 'crash') { burst(s.race, e.boat, 80, 0); s.msg = 'WRECKED!'; s.msgUntil = now + 1200; }
@@ -1110,7 +1115,7 @@ function loop(now) {
         }
       }
       s.race.events.length = 0;
-      acc -= DT; n++;
+      acc -= DT; n++; if (live && s.race.result) { acc = 0; break; }
     }
     stepParticles(s.race, dtReal * effSlow);
   }

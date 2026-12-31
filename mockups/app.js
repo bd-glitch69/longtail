@@ -392,7 +392,7 @@ function importSave(text) {
 // ---------------------------------------------------------------- online: the same river, other people's boats. The judge (mp-server.mjs) runs every race; nothing here touches the career.
 let onlineUI = null;
 function boatStats(s) { // the boat settled on flat water, as the garage describes it
-  let rest = null; try { rest = createRace({ specs: [s, s], distance: 100, seed: 1, chop: 0 }).boats[0]; } catch (e) { rest = null; }
+  let rest = null; try { rest = createRace({ specs: [s, s], distance: 100, seed: 1, chop: 0, alone: true }).boats[0]; } catch (e) { rest = null; }
   const M = s.hullMass + s.engineMass + s.driverMass + (s.ballast || 0), kw = s.engineKw * (1 + 0.85 * s.boostBar), warn = [];
   if (rest) { if (rest.status) warn.push('at rest: ' + rest.status); if (rest.restPitch / DEG > 6) warn.push('sits very bow-high'); if (rest.restPitch / DEG < -3) warn.push('sits bow-down'); }
   return `All-up mass ${M.toFixed(0)} kg   peak ${kw.toFixed(0)} kW (${(kw / M * 1000).toFixed(0)} kW/t)\n` + (rest ? `Static trim ${(rest.restPitch / DEG).toFixed(1)} deg\n` : '')

@@ -9,12 +9,13 @@ import { paintTwo } from './race.js';
 
 const COL = { cool: 'cy', weird: 'yel', wacky: 'ora', bizarre: 'pk' }, B = () => Q.open(), seed = () => (Math.random() * 0xffffffff) >>> 0, kw = (s) => Math.round(s.engineKw * (1 + 0.85 * s.boostBar)), kg = (s) => Math.round(s.hullMass + s.engineMass + s.driverMass), wins = (n) => `${n} ${n === 1 ? 'win' : 'wins'}`, water = (o) => `${o.distance} m, ${o.chop > 1.3 ? 'choppy' : 'light'} water`;
 /** A name, with somewhere to break the two words that are wider than a tile. */
-const named = (d) => esc(d.name).replace('VanBlumpkinsteen', 'VanBlump&shy;kinsteen').replace('Interdimensional', 'Inter&shy;dimensional');
+export const named = (d) => esc(d.name).replace('VanBlumpkinsteen', 'VanBlump&shy;kinsteen').replace('Interdimensional', 'Inter&shy;dimensional');
 /** One boat on a strip of evening river. Finished ones are kept, so that picking a driver does not put forty engines together again. */
 const shots = new Map(), keep = (d) => (cv) => { const k = document.createElement('canvas'); k.width = cv.width; k.height = cv.height; k.getContext('2d').drawImage(cv, 0, 0); shots.set(d.id, k); };
 function still(cv, d) { const { x, w, h } = sharp(cv), k = shots.get(d.id); if (k && k.width === cv.width && k.height === cv.height) { x.drawImage(k, 0, 0, w, h); return; } const y = Math.round(h * 0.6), g = x.createLinearGradient(0, 0, 0, y), s = boatOf(d); g.addColorStop(0, '#2a1746'); g.addColorStop(1, '#b8573a'); x.fillStyle = g; x.fillRect(0, 0, w, y); x.fillStyle = '#17513f'; x.fillRect(0, y, w, h - y); afloat(x, s, w / 2 + 6, y + 2, Math.min(11, (w - 10) / (s.hullLength + 3.4)), h - y); }
 /** The small pictures, as they come into sight: nobody waits for the engine of a boat they have not scrolled to. */
-let seen = null; function paintAll(el) { if (seen) seen.disconnect(); const one = (cv) => { const d = byId[cv.dataset.boat]; picture(cv, () => still(cv, d), keep(d)); }; seen = new IntersectionObserver((L, me) => { for (const e of L) if (e.isIntersecting) { me.unobserve(e.target); one(e.target); } }, { rootMargin: '160px 0px' }); for (const cv of $$('canvas[data-boat]', el)) seen.observe(cv); }
+let seen = null; export const unseen = () => { if (seen) seen.disconnect(); };
+export function paintAll(el) { if (seen) seen.disconnect(); const one = (cv) => { const d = byId[cv.dataset.boat]; picture(cv, () => still(cv, d), keep(d)); }; seen = new IntersectionObserver((L, me) => { for (const e of L) if (e.isIntersecting) { me.unobserve(e.target); one(e.target); } }, { rootMargin: '160px 0px' }); for (const cv of $$('canvas[data-boat]', el)) seen.observe(cv); }
 
 // ---- the drivers
 function picker(what, start) {

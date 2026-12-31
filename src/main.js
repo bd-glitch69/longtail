@@ -132,7 +132,7 @@ function syncSliders() {
 }
 function describe(s) { // settle the boat on flat water to read its static trim
   let rest = null;
-  try { rest = createRace({ specs: [s, s], distance: 100, seed: 1, chop: 0 }).boats[0]; if (rest.status) rest.th = Math.max(-0.5, Math.min(0.5, rest.th)); } catch (e) { console.warn(e); }
+  try { rest = createRace({ specs: [s, s], distance: 100, seed: 1, chop: 0, alone: true }).boats[0]; if (rest.status) rest.th = Math.max(-0.5, Math.min(0.5, rest.th)); } catch (e) { console.warn(e); }
   const M = s.hullMass + s.engineMass + s.driverMass, kw = s.engineKw * (1 + 0.85 * s.boostBar), warn = [];
   if (rest) { if (rest.status) warn.push('at rest: ' + rest.status); if (rest.restPitch / DEG > 6) warn.push('sits very bow-high'); if (rest.restPitch / DEG < -3) warn.push('sits bow-down'); }
   if (s.startDamage > 0.02) warn.push('engine already worn ' + (s.startDamage * 100).toFixed(0) + '%');
