@@ -594,7 +594,7 @@ function renderRaceShell(host) {
         </div>
       </div>
 
-      ${showTip ? `<div class="matchup-card" id="rMatchup"><div class="yel sec-txt">Wait for green, then tap once. ${s.cfg.team ? 'The boat does what it was set up to do' : esc(s.cfg.driverName) + ' drives the rest'}. Go before green and the race is theirs.</div></div>` : ''}
+      ${showTip ? `<div class="matchup-card" id="rMatchup" data-rest="${esc(s.cfg.team ? 'The boat does the rest' : s.cfg.driverName + ' drives the rest')}"><div class="yel sec-txt">Wait for green, then tap once. ${s.cfg.team ? 'The boat does what it was set up to do' : esc(s.cfg.driverName) + ' drives the rest'}. Go before green and the race is theirs.</div></div>` : ''}
 
       <div class="race-toast-fin" id="rFinToast"></div>
       <div class="race-msg" id="rMsg"></div>
