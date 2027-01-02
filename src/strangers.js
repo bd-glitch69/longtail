@@ -9,7 +9,8 @@ const usual = (id) => (TIMES[id] ? TIMES[id][0][0][POWERS.indexOf(1)] : 0);
 /** The day's guest, or null on the days a stranger comes. aboard(spec): what they turn up in, from the boat a stranger would have had. */
 export function guest(day, lvl) {
   if (day % 3 === 0) return null; const L = ROSTER.slice(FIRST), k = day - Math.floor(day / 3) - 1, lap = Math.floor(k / L.length), key = (d) => hash32('guest ' + d.id, lap), d = L.map((x) => [key(x), x]).sort((a, b) => a[0] - b[0])[k % L.length][1];
+  const own = usual(d.id) && usual(d.id) >= OWN[Math.min(lvl, OWN.length - 1)]; if (!own && d.drv[0] > 400) return null; // a rhinoceros does not fit in a stranger's boat: it goes down at the light. They come when they can bring their own
   return { id: d.id, name: d.name, say: d.say, aboard(made) {
-    if (usual(d.id) && usual(d.id) >= OWN[Math.min(lvl, OWN.length - 1)]) return boatOf(d);
+    if (own) return boatOf(d);
     const [driverMass, skill, reckless, steady, care] = d.drv, hand = (x) => +(x * (lvl < 3 ? 0.8 : 1)).toFixed(2); return Object.assign({}, made, { name: d.boat, driverMass, skill: hand(skill), reckless, steady, care, livery: Object.assign({}, d.look) }); } };
 }

@@ -40,4 +40,5 @@ export const TUNED = {
   brotar: {propPitch:0.32,propDiameter:0.32,gearRatio:0.5,enginePos:0.55,shaftAngle:9.23,shaftLength:2.42},
   keith: {propPitch:0.31,propDiameter:0.23,gearRatio:1,enginePos:0.29,shaftAngle:10.86,shaftLength:2.45},
   scheisse: {propPitch:0.25,propDiameter:0.23,gearRatio:1,enginePos:0.55,shaftAngle:6,shaftLength:3.22},
+  rheinhilf: {propPitch:0.38,propDiameter:0.36,gearRatio:0.5,enginePos:0.54,shaftAngle:13,shaftLength:2.4},
 };

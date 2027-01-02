@@ -7,7 +7,7 @@ import { TUNED } from './rostertunes.js';
 
 export const KINDS = { cool: 'COOL', weird: 'WEIRD', wacky: 'WACKY', bizarre: 'BIZARRE' };
 // kit: hull, engine, turbo, shaft, gearbox, prop. drv: kilograms, skill, recklessness, steadiness, care. hull: made to measure, in the steps of the hull shop's dials.
-// look: as in src/presets.js, and for those who are not people: hat bear, dog or wizard, size, gear (mockups/oddheads.js).
+// look: as in src/presets.js, and for those who are not people: hat bear, dog, rhino or wizard, size, gear (mockups/oddheads.js).
 // more.core: a thicker shaft (metres) in a stronger tube, for the engines that twist the shop's off where parts can break (the career).
 // more.turned: how much of its engine she is raced with as she comes.
 const D = (id, kind, name, boat, what, say, kit, more, drv, look) => ({ id, kind, name, boat, what, say, kit, more, drv, look });
@@ -93,6 +93,8 @@ export const ROSTER = [
     { hull: '#5a6a3a', stripe: '#c4271f', trim: '#ffd23a', engine: '#4a5a3a', helmet: '#7a4a28', skin: '#7a4a28', pattern: 'none', number: '47', garlands: 0, top: 'singlet', hat: 'bear', size: 1.25, gear: 'rifle' }),
   D('scheisse', 'bizarre', 'Scheiße the Flying Miniature Schnauzer', 'Walkies', 'A superbike engine on the widest, lightest hull there is. It is supposed to leave the water', 'Wuff. (After you.)', ['flyer', 'moto', 'none', 'faired', 'direct', 'cleaver'], { limiter: true, studs: true, forged: true, mods: { exh: 'mega' } }, [30, 0.82, 0.75, 0.6, 0.3],
     { hull: '#2fa8e8', stripe: '#c4271f', trim: '#f2f2f2', engine: '#c9d2dc', helmet: '#6a4a2a', skin: '#8f959e', pattern: 'swallow', number: 'K9', garlands: 2, top: 'none', hat: 'dog', goggles: 'on', scarf: 'on', size: 0.8 }),
+  D('rheinhilf', 'bizarre', 'Rheinhilf, the Rhinoceros of the Rhineland', 'Kölsch Courage', 'Fourteen metres of Rhine barge and a twelve-cylinder diesel. The heaviest thing aboard is still the driver', 'I cannot see the finish. I can see a shape. I will hit the shape.', ['barge', 'bus', 'marine', 'sleeve', 'step', 'cleaver'], { turned: 0.8, studs: true, forged: true, core: 0.05, mods: { n: 12, exh: 'stub' }, work: { len: 36, beam: 20, side: 7, skin: 10, ribs: 1, mat: 3, nose: 7 } }, [720, 0.84, 0.9, 0.85, 0.1],
+    { hull: '#c4271f', stripe: '#f4f1e6', trim: '#e9b44c', engine: '#4a5058', helmet: '#8b8f98', skin: '#8b8f98', pattern: 'bands', number: '11', charm: 'bell', garlands: 1, top: 'singlet', hat: 'rhino', size: 1.35 }),
 ];
 export const byId = Object.fromEntries(ROSTER.map((d) => [d.id, d]));
 
@@ -100,6 +102,7 @@ export const byId = Object.fromEntries(ROSTER.map((d) => [d.id, d]));
 /** What is known about some of them, for the page where you pick one. late: seconds they sit at the green light before it means anything to them. */
 export const PAPERS = {
   brotar: { late: 0.35, title: 'БРО-ТАР', sub: 'Man-Bear of Moscow', rows: [['Nationality', 'Russian'], ['Occupation', 'Bear'], ['Weight', '347 kg'], ['Boat', 'The Volga Express'], ['Sponsor', 'Moscow Municipal Tractor Repair Facility № 6'], ['Rival', 'An exceptionally well-mannered Bavarian schnauzer'], ['Reaction time', 'Pending']] },
+  rheinhilf: { title: 'RHEINHILF', sub: 'The Rhinoceros of the Rhineland', rows: [['Nationality', 'Rhenish'], ['Occupation', 'Rhinoceros'], ['Weight', '720 kg, before lunch'], ['Boat', 'Kölsch Courage'], ['Eyesight', 'Poor'], ['Sense of direction', 'Forwards'], ['Portrait', 'Woodcut, 1515. Says it makes them look armoured'], ['Rival', 'Any large shape']] },
 };
 export const lateOf = (id) => (PAPERS[id] && PAPERS[id].late) || 0;
 export function boatOf(d, { power = 1, tune, drv } = {}) {
